@@ -3,6 +3,7 @@ import hashlib
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
+from rest_framework.exceptions import ValidationError
 
 from domains.audit.models import AuditLog
 from domains.bookings.models import AppointmentSlot, Booking, BookingStatusEvent
@@ -53,6 +54,8 @@ def create_payment_order(user, booking_id, key):
         charge_amount = (booking.price_snapshot.advance_paise
                          if booking.price_snapshot.payment_policy == "ADVANCE"
                          else booking.price_snapshot.total_paise)
+        if charge_amount is None or charge_amount < 100:
+            raise ValidationError("Online payment must be at least ₹1.")
         order = PaymentIntent.objects.create(
             booking=booking, customer=user, amount_paise=charge_amount,
             currency="INR", status="CREATING", idempotency_key=key,
@@ -231,6 +234,8 @@ def create_balance_payment_order(user, booking_id, key):
         balance_amount = getattr(booking.price_snapshot, "remaining_balance_paise", 0)
         if balance_amount <= 0:
             raise Conflict("No remaining balance is due for this booking.")
+        if balance_amount < 100:
+            raise ValidationError("Online payment must be at least ₹1.")
         existing_key = BalancePaymentIntent.objects.filter(customer=user, idempotency_key=key).first()
         if existing_key and existing_key.booking_id != booking.id:
             raise Conflict("This idempotency key belongs to a different balance order.")

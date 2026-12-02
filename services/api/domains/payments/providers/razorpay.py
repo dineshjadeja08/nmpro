@@ -16,6 +16,8 @@ class RazorpayProvider:
         self.client = razorpay.Client(auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET))
 
     def create_order(self, amount_paise: int, receipt: str):
+        if not isinstance(amount_paise, int) or amount_paise < 100:
+            raise ValueError("Razorpay order amount must be at least 100 paise")
         return self.client.order.create(data={"amount": amount_paise, "currency": "INR", "receipt": receipt,
                                               "partial_payment": False})
 

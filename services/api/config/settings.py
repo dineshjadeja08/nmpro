@@ -37,6 +37,7 @@ if ENVIRONMENT not in {"development", "test", "staging", "production"}:
 
 if ENVIRONMENT == "development" and not _RUNNING_PYTEST:
     _load_local_env_file(BASE_DIR / ".env.local")
+    _load_local_env_file(BASE_DIR / ".env")
     _load_local_env_file(BASE_DIR.parent.parent / ".env.local")
 
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "local-development-only-not-for-production")
