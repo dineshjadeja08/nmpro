@@ -82,7 +82,7 @@ export function Notice({ text, tone = "ok" }: { text: string; tone?: "ok" | "war
   return <Text accessibilityLiveRegion="polite" style={[s.notice, { backgroundColor: bg, color: fg }]}>{text}</Text>;
 }
 
-const STEPS: TextKey[] = ["stepAbout", "stepDocs", "stepReview", "stepFee"];
+const STEPS: TextKey[] = ["stepAbout", "stepDocs", "stepFee", "stepReview"];
 export function Steps({ step }: { step: 1 | 2 | 3 | 4 }) {
   const { t } = useI18n();
   return (

@@ -7,14 +7,14 @@ import { I18nProvider } from "./src/i18n";
 import { Login, Welcome } from "./src/screens/Auth";
 import { Home } from "./src/screens/Home";
 import { JobDetail } from "./src/screens/JobDetail";
-import { PartnerMore } from "./src/screens/PartnerMore";
 import { Join } from "./src/screens/Join";
 import { FeeScreen, ReviewScreen } from "./src/screens/Status";
 import { Loading } from "./src/ui";
 
 /**
  * NMPRO Partner — the NammaPros technician app. Backend: the NammaPros Django API (bearer tokens).
- * Screens follow the account state: join → KYC review → first wallet payment → ID activation → jobs.
+ * Screens follow the account state: signed out → welcome/login/join; fee unpaid → fee (step 3);
+ * waiting for approval → review (step 4); approved → jobs.
  */
 type Route =
   | { name: "loading" }
@@ -22,8 +22,7 @@ type Route =
   | { name: "fee"; fee: JoiningFee; firstJoin: boolean }
   | { name: "locked"; inReview: boolean; note: string }
   | { name: "home"; profile: Profile }
-  | { name: "job"; profile: Profile; id: string }
-  | { name: "more"; profile: Profile; section: "earnings" | "leave" | "profile" };
+  | { name: "job"; profile: Profile; id: string };
 
 function Root() {
   const [route, setRoute] = useState<Route>({ name: "loading" });
@@ -40,10 +39,7 @@ function Root() {
         setRoute({ name: "welcome" });
       } else if (e instanceof ApiError && e.status === 403) {
         const [fee, me] = await Promise.all([api.joiningFee().catch(() => null), api.me().catch(() => null)]);
-        if (me?.verification_status === "VERIFIED" && fee && !fee.settled)
-          setRoute({ name: "fee", fee, firstJoin: true });
-        else if (me?.verification_status === "VERIFIED" && fee?.settled)
-          setRoute({ name: "locked", inReview: false, note: `₹6,000 payment received: ₹4,500 in your wallet and ₹1,500 nonrefundable deposit. Your partner ID is awaiting admin activation.` });
+        if (fee && !fee.settled) setRoute({ name: "fee", fee, firstJoin: !fee.paid_at });
         else setRoute({ name: "locked", inReview: Boolean(me && ["UNDER_REVIEW", "PENDING_DOCUMENTS"].includes(me.verification_status)), note: e.message });
       } else {
         setRoute({ name: "locked", inReview: false, note: e instanceof Error ? e.message : "Please try again." });
@@ -76,9 +72,8 @@ function Root() {
     case "join": return <Join onSubmitted={() => void resolve()} onBack={() => setRoute({ name: "welcome" })} />;
     case "fee": return <FeeScreen fee={route.fee} firstJoin={route.firstJoin} busy={busy} onRefresh={() => void resolve()} onSignOut={() => void doSignOut()} />;
     case "locked": return <ReviewScreen inReview={route.inReview} note={route.note} busy={busy} onRefresh={() => void resolve()} onSignOut={() => void doSignOut()} />;
-    case "home": return <Home profile={route.profile} onOpenJob={(id) => setRoute({ name: "job", profile: route.profile, id })} onOpenMore={(section) => setRoute({ name: "more", profile: route.profile, section })} onSignOut={() => void doSignOut()} />;
+    case "home": return <Home profile={route.profile} onOpenJob={(id) => setRoute({ name: "job", profile: route.profile, id })} onSignOut={() => void doSignOut()} />;
     case "job": return <JobDetail id={route.id} onBack={() => setRoute({ name: "home", profile: route.profile })} />;
-    case "more": return <PartnerMore section={route.section} onBack={() => void resolve()} onSignOut={() => void doSignOut()} />;
   }
 }
 
