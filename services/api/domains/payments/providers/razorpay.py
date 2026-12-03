@@ -46,5 +46,19 @@ class RazorpayProvider:
         return self.client.payment.refund(payment_id, {"amount": amount_paise, "speed": "normal",
                                                        "receipt": receipt})
 
+    def create_payment_link(self, amount_paise: int, reference_id: str, description: str, phone: str, notes: dict):
+        """Hosted Razorpay page the partner app opens in the browser (wallet recharge)."""
+        if not isinstance(amount_paise, int) or amount_paise < 100:
+            raise ValueError("Razorpay payment link amount must be at least 100 paise")
+        customer = {"contact": phone} if phone else {}
+        return self.client.payment_link.create({
+            "amount": amount_paise, "currency": "INR", "accept_partial": False, "reference_id": reference_id,
+            "description": description, "customer": customer, "notify": {"sms": False, "email": False},
+            "reminder_enable": False, "notes": notes,
+        })
+
+    def fetch_payment_link(self, link_id: str):
+        return self.client.payment_link.fetch(link_id)
+
     def fetch_refund(self, refund_id: str):
         return self.client.refund.fetch(refund_id)

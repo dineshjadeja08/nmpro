@@ -164,6 +164,19 @@ TECHNICIAN_JOINING_FEE_PAISE = int(os.getenv("TECHNICIAN_JOINING_FEE_PAISE", "10
 TECHNICIAN_MEMBERSHIP_DAYS = int(os.getenv("TECHNICIAN_MEMBERSHIP_DAYS", "365"))
 # Optional cap on leads per membership year (0 = no cap). Leads are always shared fairly: fewest first.
 TECHNICIAN_LEADS_PER_YEAR = int(os.getenv("TECHNICIAN_LEADS_PER_YEAR", "0"))
+# Partner wallet: partners recharge (Razorpay payment link) and each accepted lead is charged from the balance.
+# Off by default; the partner app shows the wallet only when its own walletEnabled flag is on too.
+PARTNER_WALLET_ENABLED = os.getenv("PARTNER_WALLET_ENABLED", "false").lower() == "true"
+WALLET_RECHARGE_PAISE = int(os.getenv("WALLET_RECHARGE_PAISE", "600000"))  # ₹6,000 per recharge
+WALLET_LEAD_CHARGE_PAISE = int(os.getenv("WALLET_LEAD_CHARGE_PAISE", "15000"))  # ₹150 per accepted lead
+WALLET_LOW_BALANCE_PAISE = int(os.getenv("WALLET_LOW_BALANCE_PAISE", "50000"))  # below ₹500: ask to recharge
+# Taken from the first recharge while the joining fee is unpaid, and marks the joining fee paid (₹1,500).
+WALLET_JOINING_FEE_PAISE = int(os.getenv("WALLET_JOINING_FEE_PAISE", "150000"))
+# Version of the partner service agreement accepted at joining (bump when the terms change).
+PARTNER_TERMS_VERSION = os.getenv("PARTNER_TERMS_VERSION", "2026-12")
+# Expo push (partner app). Optional access token if "enhanced push security" is on in the Expo project.
+EXPO_PUSH_ENABLED = os.getenv("EXPO_PUSH_ENABLED", "true").lower() == "true"
+EXPO_PUSH_ACCESS_TOKEN = os.getenv("EXPO_PUSH_ACCESS_TOKEN", "")
 # Personal data retention (days). KYC files of rejected/withdrawn applicants, and of technicians who left.
 KYC_RETENTION_REJECTED_DAYS = int(os.getenv("KYC_RETENTION_REJECTED_DAYS", "90"))
 KYC_RETENTION_OFFBOARDED_DAYS = int(os.getenv("KYC_RETENTION_OFFBOARDED_DAYS", "365"))

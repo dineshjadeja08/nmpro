@@ -70,12 +70,30 @@ class JoinRequestInput(serializers.Serializer):
     consent = serializers.BooleanField()
     challenge_id = serializers.UUIDField()
     code = serializers.CharField(max_length=8)
+    # Optional extras from the partner app's registration form.
+    alt_phone = serializers.CharField(max_length=16, required=False, allow_blank=True, default="")
+    email = serializers.EmailField(max_length=254, required=False, allow_blank=True, default="")
+    latitude = serializers.DecimalField(max_digits=9, decimal_places=6, min_value=-90, max_value=90, required=False,
+                                        allow_null=True, default=None)
+    longitude = serializers.DecimalField(max_digits=9, decimal_places=6, min_value=-180, max_value=180, required=False,
+                                         allow_null=True, default=None)
+    terms_accepted = serializers.BooleanField(required=False, default=False)
 
     def validate_phone(self, value):
         raw = "".join(ch for ch in value if ch.isdigit() or ch == "+")
         if raw.isdigit() and len(raw) == 10:
             raw = f"+91{raw}"
         return serializers.RegexField(r"^\+91[6-9]\d{9}$").run_validation(raw)
+
+    def validate_alt_phone(self, value):
+        return self.validate_phone(value) if value.strip() else ""
+
+    def validate(self, attrs):
+        if settings.PARTNER_WALLET_ENABLED and not attrs.get("terms_accepted"):
+            raise serializers.ValidationError({"terms_accepted": "Please accept the service agreement."})
+        if (attrs.get("latitude") is None) != (attrs.get("longitude") is None):
+            raise serializers.ValidationError({"latitude": "Send both latitude and longitude."})
+        return attrs
 
     def validate_consent(self, value):
         if not value:
@@ -156,7 +174,8 @@ class JoinRequestView(APIView):
             return [part.strip() for item in raw for part in str(item).split(",") if part.strip()]
 
         data = {key: src.get(key) for key in ("name", "phone", "city", "experience_years", "about", "consent",
-                                              "challenge_id", "code")
+                                              "challenge_id", "code", "alt_phone", "email", "latitude", "longitude",
+                                              "terms_accepted")
                 if src.get(key) not in (None, "")}
         data["skills"], data["zone_ids"] = many("skills"), many("zone_ids")
         values_in = JoinRequestInput(data=data)
@@ -198,6 +217,10 @@ class JoinRequestView(APIView):
                 profile = TechnicianProfile.objects.create(
                     user=user, display_name=values["name"].strip(), city=values["city"].strip(),
                     experience_years=values["experience_years"], bio=values["about"], requested_zone_ids=zone_ids,
+                    alternate_phone=values["alt_phone"], email=values["email"],
+                    join_latitude=values["latitude"], join_longitude=values["longitude"],
+                    terms_accepted_at=timezone.now() if values["terms_accepted"] else None,
+                    terms_version=settings.PARTNER_TERMS_VERSION if values["terms_accepted"] else "",
                     verification_status="UNDER_REVIEW" if complete else "PENDING_DOCUMENTS", is_active=False,
                     submitted_at=timezone.now() if complete else None)
                 TechnicianSkill.objects.bulk_create([TechnicianSkill(technician=profile, code=c) for c in skills])

@@ -40,6 +40,11 @@ class TechnicianProfile(UUIDStampedModel):
     app_login_changed_at = models.DateTimeField(null=True, blank=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
     verified_at = models.DateTimeField(null=True, blank=True)
+    # From the partner app's join form: GPS where they registered, and the service agreement they accepted.
+    join_latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    join_longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    terms_accepted_at = models.DateTimeField(null=True, blank=True)
+    terms_version = models.CharField(max_length=20, blank=True, default="")
 
     def save(self, *args, **kwargs):
         if not self.employee_code:
@@ -258,3 +263,46 @@ class TechnicianJoiningFee(UUIDStampedModel):
         from django.utils import timezone
 
         return self.settled and self.valid_until is not None and self.valid_until > timezone.now()
+
+
+class PartnerWallet(UUIDStampedModel):
+    """Prepaid balance a partner recharges; each accepted lead is charged from it (PARTNER_WALLET_ENABLED)."""
+    technician = models.OneToOneField(TechnicianProfile, on_delete=models.PROTECT, related_name="wallet")
+    balance_paise = models.BigIntegerField(default=0)
+
+
+class WalletRecharge(UUIDStampedModel):
+    """One recharge attempt: a Razorpay payment link the partner pays in the browser."""
+    STATUSES = [("PENDING", "Waiting for payment"), ("PAID", "Paid"), ("EXPIRED", "Expired"), ("FAILED", "Failed")]
+
+    wallet = models.ForeignKey(PartnerWallet, on_delete=models.PROTECT, related_name="recharges")
+    amount_paise = models.PositiveBigIntegerField()
+    status = models.CharField(max_length=10, choices=STATUSES, default="PENDING")
+    provider_link_id = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    payment_url = models.URLField(max_length=300, blank=True, default="")
+    provider_payment_id = models.CharField(max_length=64, blank=True, default="")
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+
+class WalletTransaction(UUIDStampedModel):
+    """Every change to a wallet balance. amount_paise is signed: credits positive, charges negative."""
+    KINDS = [("RECHARGE", "Recharge"), ("JOINING_FEE", "Joining fee"), ("LEAD", "Lead charge"),
+             ("REFUND", "Refund"), ("ADJUSTMENT", "Adjustment")]
+
+    wallet = models.ForeignKey(PartnerWallet, on_delete=models.PROTECT, related_name="transactions")
+    kind = models.CharField(max_length=12, choices=KINDS)
+    amount_paise = models.BigIntegerField()
+    balance_after_paise = models.BigIntegerField()
+    assignment = models.ForeignKey("technicians.JobAssignment", on_delete=models.PROTECT, null=True, blank=True,
+                                   related_name="wallet_transactions")
+    recharge = models.ForeignKey(WalletRecharge, on_delete=models.PROTECT, null=True, blank=True,
+                                 related_name="transactions")
+    note = models.CharField(max_length=200, blank=True, default="")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["assignment"], condition=models.Q(kind="LEAD"), name="one_lead_charge_per_job"),
+            models.UniqueConstraint(fields=["recharge", "kind"], condition=models.Q(recharge__isnull=False),
+                                    name="one_entry_per_recharge_kind"),
+        ]

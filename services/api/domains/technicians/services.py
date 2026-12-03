@@ -210,6 +210,9 @@ def accept_offer(user, offer_id):
         raise JobConflict("This job has already been assigned.")
     assignment = JobAssignment.objects.create(booking=booking, technician=profile, offer=offer,
                                                assigned_at=timezone.now())
+    from .wallet import charge_lead
+
+    charge_lead(profile, assignment, user)  # partner wallet: ₹ per lead; a low balance undoes this accept
     offer.status = "ACCEPTED"
     offer.save(update_fields=["status", "updated_at"])
     DispatchAttempt.objects.filter(offer=offer).update(status="ACCEPTED")

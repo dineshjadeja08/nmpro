@@ -230,6 +230,8 @@ from domains.users.views import (
     PasswordLoginView,
     RefreshTokenView,
 )
+from domains.technicians.wallet import AdminTechnicianWalletView, TechnicianWalletRechargeView, TechnicianWalletView
+
 
 urlpatterns = [
     path("admin/me/", AdminMeView.as_view()),
@@ -251,6 +253,7 @@ urlpatterns = [
     path("admin/technicians/<uuid:technician_id>/documents/", AdminTechnicianDocumentsView.as_view()),
     path("admin/technicians/<uuid:technician_id>/company-users/", AdminTechnicianCompanyUsersView.as_view()),
     path("admin/technicians/<uuid:technician_id>/company-users/<uuid:member_id>/", AdminTechnicianCompanyUserDetailView.as_view()),
+    path("admin/technicians/<uuid:technician_id>/wallet/", AdminTechnicianWalletView.as_view()),
     path("admin/technicians/<uuid:technician_id>/<str:action>/", AdminTechnicianView.as_view()),
     path("admin/technician-leaves/", AdminTechnicianLeavesView.as_view()),
     path("admin/technician-leaves/<uuid:leave_id>/review/", AdminTechnicianLeaveReviewView.as_view()),
@@ -500,6 +503,8 @@ urlpatterns = [
     path("technicians/join-requests/", JoinRequestView.as_view()),
     path("technicians/join-otp/", JoinOtpView.as_view()),
     path("technicians/joining-fee/", JoiningFeeView.as_view()),
+    path("technicians/wallet/", TechnicianWalletView.as_view()),
+    path("technicians/wallet/recharge/", TechnicianWalletRechargeView.as_view()),
     path("technicians/joining-fee/order/", JoiningFeeOrderView.as_view()),
     path("technicians/joining-fee/verify/", JoiningFeeVerifyView.as_view()),
     path("account/my-data/", MyDataExportView.as_view()),

@@ -94,11 +94,18 @@ def push_new_job_offer(sender, instance, created, **kwargs):
         offer = JobOffer.objects.select_related("booking__service", "booking__slot__zone").filter(id=offer_id).first()
         if not offer:
             return
+        body = f"{offer.booking.service.name} · {offer.booking.slot.zone.name}"
         send_to_user(user_id, {
             "type": "JOB_OFFER", "offer_id": str(offer.id), "title": "New job offer",
-            "body": f"{offer.booking.service.name} · {offer.booking.slot.zone.name}",
+            "body": body,
             "expires_at": offer.expires_at.isoformat() if offer.expires_at else None, "url": "/dashboard",
         })
+        # The partner app (Android/iOS) rings on its "job-alerts" channel, even when closed.
+        from domains.notifications.expo_push import send_to_user as send_to_app
+
+        send_to_app(user_id, "New job offer", body,
+                    {"type": "JOB_OFFER", "offer_id": str(offer.id),
+                     "expires_at": offer.expires_at.isoformat() if offer.expires_at else None})
 
     transaction.on_commit(send)
 

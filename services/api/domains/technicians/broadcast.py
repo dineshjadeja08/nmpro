@@ -50,6 +50,7 @@ def candidates(booking):
     """Technicians who could take this booking now, split into (free_today, busy_today)."""
     from domains.technicians.partner import leads_this_term
     from domains.technicians.services import eligible
+    from domains.technicians.wallet import can_take_lead
 
     slot = booking.slot
     profiles = (TechnicianProfile.objects.filter(
@@ -68,6 +69,8 @@ def candidates(booking):
             continue
         if not eligible(profile, booking):
             continue
+        if not can_take_lead(profile):
+            continue  # partner wallet on and the balance cannot pay for a lead
         clash = JobAssignment.objects.filter(
             technician=profile, booking__slot__start_at__lt=slot.end_at + TRAVEL_BUFFER,
             booking__slot__end_at__gt=slot.start_at - TRAVEL_BUFFER,
