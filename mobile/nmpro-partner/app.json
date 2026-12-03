@@ -11,7 +11,8 @@
       "bundleIdentifier": "com.nammapros.partner",
       "infoPlist": {
         "NSCameraUsageDescription": "Take photos of your Aadhaar, PAN and profile photo for verification.",
-        "NSPhotoLibraryUsageDescription": "Choose photos of your documents for verification."
+        "NSPhotoLibraryUsageDescription": "Choose photos of your documents for verification.",
+        "NSLocationWhenInUseUsageDescription": "Find nearby jobs in your service areas while you are online."
       }
     },
     "android": {
@@ -25,6 +26,8 @@
       "package": "com.nammapros.partner",
       "permissions": [
         "CAMERA",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
         "VIBRATE",
         "POST_NOTIFICATIONS"
       ]
@@ -34,6 +37,7 @@
     },
     "plugins": [
       "expo-secure-store",
+      "expo-location",
       "expo-audio",
       [
         "expo-notifications",
@@ -49,7 +53,8 @@
         {
           "cameraPermission": "Take photos of your Aadhaar, PAN and profile photo for verification."
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "scheme": "nmpropartner",
     "primaryColor": "#800020",

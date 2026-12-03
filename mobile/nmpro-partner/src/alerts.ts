@@ -1,5 +1,6 @@
 import { setAudioModeAsync, useAudioPlayer } from "expo-audio";
 import * as Notifications from "expo-notifications";
+import Constants from "expo-constants";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Platform, Vibration } from "react-native";
 import { api, type Offer } from "./api";
@@ -37,6 +38,15 @@ export async function askNotificationPermission() {
   if (current.granted) return true;
   const asked = await Notifications.requestPermissionsAsync();
   return asked.granted;
+}
+
+export async function registerJobPush() {
+  if (Platform.OS === "web" || !(await askNotificationPermission())) return false;
+  const projectId = Constants.easConfig?.projectId || process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
+  if (!projectId) return false;
+  const token = await Notifications.getExpoPushTokenAsync({ projectId });
+  await api.registerDevice(token.data, Platform.OS === "ios" ? "IOS" : "ANDROID");
+  return true;
 }
 
 const isOpen = (o: Offer) => o.status === "OFFERED" && new Date(o.expires_at).getTime() > Date.now();
