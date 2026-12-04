@@ -246,6 +246,9 @@ class TechnicianJoiningFee(UUIDStampedModel):
     status = models.CharField(max_length=10, choices=STATUSES, default="PENDING")
     method = models.CharField(max_length=16, choices=METHODS, blank=True, default="")
     provider_order_id = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    # Razorpay payment link the partner app opens to pay online (after the team has verified the KYC).
+    provider_link_id = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    payment_url = models.URLField(max_length=300, blank=True, default="")
     provider_payment_id = models.CharField(max_length=64, blank=True, default="")
     reference = models.CharField(max_length=80, blank=True, default="")
     paid_at = models.DateTimeField(null=True, blank=True)

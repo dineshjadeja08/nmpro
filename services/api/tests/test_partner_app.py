@@ -86,15 +86,19 @@ def test_join_pay_fee_offline_then_admin_enables_login(setup):
     # Signed in straight after joining: can see the fee, but not jobs.
     assert client.get("/api/v1/technicians/joining-fee/").json()["status"] == "PENDING"
     assert client.get("/api/v1/technicians/jobs/").status_code == 403
-    # Online payment not configured: a clear message, no order.
-    assert "not available" in str(client.post("/api/v1/technicians/joining-fee/order/", {}, format="json").content)
-    # An applicant with an unpaid fee may sign in (only to pay).
+    # The fee is paid only after the team has verified the documents.
+    assert client.get("/api/v1/technicians/joining-fee/").json()["payable"] is False
+    assert "verified your documents" in str(client.post("/api/v1/technicians/joining-fee/order/", {}, format="json").content)
+    # An applicant under review may sign in to follow their status.
     assert otp(APIClient(), "+919840011223").status_code == 200
 
     url = f"/api/v1/admin/technicians/{profile.id}/"
     profile.verification_status = "VERIFIED"
     profile.is_active = True
     profile.save()
+    assert client.get("/api/v1/technicians/joining-fee/").json()["payable"] is True
+    # Online payment not configured: a clear message, no order.
+    assert "not available" in str(client.post("/api/v1/technicians/joining-fee/order/", {}, format="json").content)
     refused = setup["admin"].patch(url, {"app_login_enabled": True}, format="json")
     assert refused.status_code == 400 and "joining fee" in str(refused.content)
 
@@ -120,12 +124,19 @@ def test_join_pay_fee_offline_then_admin_enables_login(setup):
     assert fresh.get("/api/v1/technicians/jobs/").status_code == 403
 
 
-def test_fee_paid_but_not_approved_cannot_sign_in(setup):
+def test_applicants_can_sign_in_to_follow_onboarding_but_not_get_jobs(setup):
     join(APIClient(), setup)
     TechnicianJoiningFee.objects.update(status="PAID", method="CASH", paid_at=timezone.now())
-    blocked = otp(APIClient(), "+919840011223")
-    assert blocked.status_code == 403 and "being reviewed" in blocked.json()["error"]["message"]
-    assert otp(APIClient(), "+919840099999").status_code == 403
+    sent = otp(APIClient(), "+919840011223")
+    assert sent.status_code == 200  # paid, waiting for the admin to activate the account
+    client = APIClient()
+    client.force_authenticate(user=TechnicianProfile.objects.get().user)
+    assert client.get("/api/v1/technicians/jobs/").status_code == 403
+    assert client.get("/api/v1/technicians/me/").json()["app_login_enabled"] is False
+    assert otp(APIClient(), "+919840099999").status_code == 403  # not registered
+    TechnicianProfile.objects.update(verification_status="REJECTED")
+    rejected = otp(APIClient(), "+919840011223")
+    assert rejected.status_code == 403 and "not approved" in rejected.json()["error"]["message"]
 
 
 def test_pay_joining_fee_online(setup, settings, monkeypatch):
@@ -145,6 +156,7 @@ def test_pay_joining_fee_online(setup, settings, monkeypatch):
     monkeypatch.setattr("domains.payments.services.get_provider", lambda: Provider())
     client = APIClient()
     join(client, setup)
+    TechnicianProfile.objects.update(verification_status="VERIFIED", is_active=True)  # team verified the KYC
     order = client.post("/api/v1/technicians/joining-fee/order/", {}, format="json")
     assert order.status_code == 200, order.content
     assert order.json()["amount_paise"] == 1000000 and order.json()["key_id"] == "rzp_test_key"

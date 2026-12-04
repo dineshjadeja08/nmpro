@@ -115,21 +115,19 @@ def consume_otp(phone, challenge_id, code):
 
 
 def require_partner_app_access(phone):
-    """The partner app sends codes only to technicians whose KYC is approved and app login is switched on."""
+    """Registered partners may sign in to follow their onboarding: under verification → pay the joining fee
+    (only once verified) → wait for the admin to activate the account. Jobs stay locked until activation."""
     from rest_framework.exceptions import PermissionDenied
 
     from domains.technicians.models import TechnicianProfile
 
-    profile = TechnicianProfile.objects.select_related("joining_fee").filter(user__phone_e164=phone).first()
+    profile = TechnicianProfile.objects.filter(user__phone_e164=phone).first()
     if not profile:
         raise PermissionDenied("This number is not registered as a NammaPros partner. Tap 'Request to join' first.")
-    fee = getattr(profile, "joining_fee", None)
-    if fee is not None and not fee.settled:
-        return  # applicants may sign in only to pay the joining fee; jobs stay locked until approval
-    if profile.verification_status != "VERIFIED" or not profile.is_active:
-        raise PermissionDenied("Your application is still being reviewed. We will message you once it is approved.")
-    if not profile.app_login_enabled:
-        raise PermissionDenied("Your account is approved but app access is not switched on yet. Please contact NammaPros.")
+    if profile.verification_status == "REJECTED":
+        raise PermissionDenied("Your application was not approved. Please contact NammaPros.")
+    if profile.verification_status == "SUSPENDED":
+        raise PermissionDenied("Your partner account is suspended. Please contact NammaPros.")
 
 
 @method_decorator(csrf_protect_unless_app, name="dispatch")

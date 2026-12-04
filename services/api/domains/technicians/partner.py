@@ -146,7 +146,38 @@ def joining_fee_data(fee):
             "valid_until": fee.valid_until, "membership_active": fee.membership_active, "renewal_due": renewable,
             "leads_this_year": leads_this_term(fee.technician, fee),
             "leads_per_year": settings.TECHNICIAN_LEADS_PER_YEAR or None,
-            "online_available": bool(settings.RAZORPAY_ENABLED and settings.RAZORPAY_KEY_ID)}
+            "online_available": bool(settings.RAZORPAY_ENABLED and settings.RAZORPAY_KEY_ID),
+            # The fee is paid only after the team has verified the documents (KYC).
+            "payable": fee_payable(fee.technician)}
+
+
+def fee_payable(profile):
+    return profile.verification_status == "VERIFIED" and profile.is_active
+
+
+def prepare_fee_payment(fee, profile, user):
+    """Checks before taking the joining fee online; resets a lapsed membership for renewal. Fee row is locked."""
+    if not fee_payable(profile):
+        raise serializers.ValidationError(
+            "You can pay the joining fee after our team has verified your documents.")
+    if fee.membership_active:
+        raise serializers.ValidationError("Your membership is already active.")
+    if fee.settled:
+        # Renewal after the membership year ended: keep a record of the old term, then start a new one.
+        AuditLog.objects.create(actor=user, action="TECHNICIAN_MEMBERSHIP_RENEWAL_STARTED",
+                                resource_type="TechnicianJoiningFee", resource_id=str(fee.id),
+                                metadata={"previous_paid_at": fee.paid_at.isoformat() if fee.paid_at else None,
+                                          "previous_valid_until": fee.valid_until.isoformat() if fee.valid_until else None,
+                                          "previous_method": fee.method, "previous_amount_paise": fee.amount_paise,
+                                          "previous_payment_id": fee.provider_payment_id})
+        fee.status = "PENDING"
+        fee.method = ""
+        fee.provider_payment_id = ""
+        fee.reference = ""
+        fee.amount_paise = settings.TECHNICIAN_JOINING_FEE_PAISE
+    if not (settings.RAZORPAY_ENABLED and settings.RAZORPAY_KEY_ID):
+        raise serializers.ValidationError(
+            "Online payment is not available right now. Our team will share how to pay.")
 
 
 def _app_tokens(user):
@@ -385,7 +416,79 @@ class JoiningFeeView(APIView):
 
     def get(self, request):
         profile = profile_for(request.user)
-        return Response(joining_fee_data(ensure_joining_fee(profile)))
+        fee = ensure_joining_fee(profile)
+        if not fee.settled and fee.provider_link_id:
+            refresh_fee_link(fee)  # back from the payment page: the webhook may not have arrived yet
+            fee.refresh_from_db()
+        return Response(joining_fee_data(fee))
+
+
+class JoiningFeeLinkView(APIView):
+    """Partner app: a Razorpay payment link for the joining fee, opened in the browser. Only after KYC approval."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        from domains.payments.services import get_provider
+
+        profile = profile_for(request.user)
+        with transaction.atomic():
+            fee = TechnicianJoiningFee.objects.select_for_update().get(id=ensure_joining_fee(profile).id)
+            prepare_fee_payment(fee, profile, request.user)
+            link = get_provider().create_payment_link(
+                fee.amount_paise, reference_id=f"JF-{str(fee.id)[:8]}-{int(timezone.now().timestamp())}",
+                description="NammaPros partner joining fee", phone=request.user.phone_e164 or "",
+                notes={"joining_fee_id": str(fee.id), "technician_id": str(profile.id)})
+            if int(link.get("amount", -1)) != fee.amount_paise or not link.get("short_url"):
+                raise serializers.ValidationError("Payment could not be started. Please try again.")
+            fee.provider_link_id = link["id"]
+            fee.payment_url = link["short_url"]
+            fee.save()
+            AuditLog.objects.create(actor=request.user, action="TECHNICIAN_JOINING_FEE_LINK_CREATED",
+                                    resource_type="TechnicianJoiningFee", resource_id=str(fee.id),
+                                    metadata={"amount_paise": fee.amount_paise, "link_id": fee.provider_link_id})
+        return Response({"payment_url": fee.payment_url, "amount_paise": fee.amount_paise}, status=201)
+
+
+def complete_fee_link(fee_id, payment_id, amount_paid):
+    """Mark the fee paid from a paid payment link (webhook or status check), once, if the amount matches."""
+    with transaction.atomic():
+        fee = TechnicianJoiningFee.objects.select_for_update().select_related("technician__user").get(id=fee_id)
+        if fee.settled:
+            return fee
+        if int(amount_paid) != fee.amount_paise:
+            AuditLog.objects.create(actor=None, action="TECHNICIAN_JOINING_FEE_AMOUNT_MISMATCH",
+                                    resource_type="TechnicianJoiningFee", resource_id=str(fee.id),
+                                    metadata={"paid": int(amount_paid), "expected": fee.amount_paise})
+            return fee
+        return mark_fee_paid_online(fee, str(payment_id or "")[:64])
+
+
+def refresh_fee_link(fee):
+    if not (settings.RAZORPAY_ENABLED and settings.RAZORPAY_KEY_ID):
+        return
+    from domains.payments.services import get_provider
+
+    try:
+        link = get_provider().fetch_payment_link(fee.provider_link_id)
+    except Exception:  # noqa: BLE001 — a provider hiccup must not break the status screen
+        return
+    if link.get("status") == "paid":
+        payments = link.get("payments") or []
+        payment_id = payments[-1].get("payment_id", "") if payments and isinstance(payments[-1], dict) else ""
+        complete_fee_link(fee.id, payment_id, link.get("amount_paid", -1))
+
+
+def handle_fee_link_paid(payload):
+    """Razorpay webhook "payment_link.paid" for a joining fee. Returns True when it matched one."""
+    link = (payload.get("payload", {}).get("payment_link", {}) or {}).get("entity", {}) or {}
+    payment = (payload.get("payload", {}).get("payment", {}) or {}).get("entity", {}) or {}
+    if not link.get("id"):
+        return False
+    fee = TechnicianJoiningFee.objects.filter(provider_link_id=str(link["id"])).first()
+    if fee is None:
+        return False
+    complete_fee_link(fee.id, payment.get("id", ""), link.get("amount_paid", payment.get("amount", -1)))
+    return True
 
 
 class JoiningFeeOrderView(APIView):
@@ -398,24 +501,7 @@ class JoiningFeeOrderView(APIView):
         profile = profile_for(request.user)
         with transaction.atomic():
             fee = TechnicianJoiningFee.objects.select_for_update().get(id=ensure_joining_fee(profile).id)
-            if fee.membership_active:
-                raise serializers.ValidationError("Your membership is already active.")
-            if fee.settled:
-                # Renewal after the membership year ended: keep a record of the old term, then start a new one.
-                AuditLog.objects.create(actor=request.user, action="TECHNICIAN_MEMBERSHIP_RENEWAL_STARTED",
-                                        resource_type="TechnicianJoiningFee", resource_id=str(fee.id),
-                                        metadata={"previous_paid_at": fee.paid_at.isoformat() if fee.paid_at else None,
-                                                  "previous_valid_until": fee.valid_until.isoformat() if fee.valid_until else None,
-                                                  "previous_method": fee.method, "previous_amount_paise": fee.amount_paise,
-                                                  "previous_payment_id": fee.provider_payment_id})
-                fee.status = "PENDING"
-                fee.method = ""
-                fee.provider_payment_id = ""
-                fee.reference = ""
-                fee.amount_paise = settings.TECHNICIAN_JOINING_FEE_PAISE
-            if not (settings.RAZORPAY_ENABLED and settings.RAZORPAY_KEY_ID):
-                raise serializers.ValidationError(
-                    "Online payment is not available right now. Our team will share how to pay.")
+            prepare_fee_payment(fee, profile, request.user)
             receipt = f"JF-{str(profile.id)[:8]}-{int(timezone.now().timestamp())}"
             order = get_provider().create_order(fee.amount_paise, receipt)
             if int(order.get("amount", -1)) != fee.amount_paise:
@@ -439,9 +525,10 @@ def mark_fee_paid_online(fee, payment_id):
     AuditLog.objects.create(actor=fee.technician.user, action="TECHNICIAN_JOINING_FEE_PAID",
                             resource_type="TechnicianJoiningFee", resource_id=str(fee.id),
                             metadata={"amount_paise": fee.amount_paise, "payment_id": payment_id})
-    from .messaging import notify_technician
+    from .messaging import notify_technician, push_status
 
     notify_technician(fee.technician, "TECHNICIAN_JOINING_FEE_PAID")
+    push_status(fee.technician, "TECHNICIAN_JOINING_FEE_PAID")
     return fee
 
 
