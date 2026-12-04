@@ -80,6 +80,11 @@ def start_recharge(profile, user):
 
     if not (settings.RAZORPAY_ENABLED and settings.RAZORPAY_KEY_ID):
         raise serializers.ValidationError("Online payment is not available right now. Our team will share how to pay.")
+    from .partner import ensure_joining_fee, fee_payable
+
+    if not ensure_joining_fee(profile).settled and not fee_payable(profile):
+        # The first recharge pays the joining fee, which is taken only after the team verifies the documents.
+        raise serializers.ValidationError("You can recharge after our team has verified your documents.")
     amount = settings.WALLET_RECHARGE_PAISE
     with transaction.atomic():
         wallet = wallet_for(profile, lock=True)

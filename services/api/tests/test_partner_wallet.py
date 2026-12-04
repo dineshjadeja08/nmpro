@@ -305,3 +305,93 @@ def test_device_registration_endpoint(area):  # noqa: F811
                              format="json")
     assert response.status_code == 201
     assert DeviceToken.objects.get(token="ExponentPushToken[new]").user == a.user
+
+
+# ---- joining fee: online payment only after verification, then admin activation ----
+
+class FeeLinkProvider:
+    def __init__(self, status="created", amount_paid=0):
+        self.status, self.amount_paid = status, amount_paid
+
+    def create_payment_link(self, amount_paise, reference_id, description, phone, notes):
+        return {"id": "plink_fee_1", "amount": amount_paise, "short_url": "https://rzp.io/i/fee"}
+
+    def fetch_payment_link(self, link_id):
+        return {"id": link_id, "status": self.status, "amount_paid": self.amount_paid,
+                "payments": [{"payment_id": "pay_fee_9"}] if self.status == "paid" else []}
+
+    def verify_webhook(self, raw, signature):
+        return signature == "good"
+
+
+def test_online_fee_only_after_verification_then_admin_activates(setup, settings):  # noqa: F811
+    settings.PARTNER_WALLET_ENABLED = False
+    settings.RAZORPAY_ENABLED = True
+    settings.RAZORPAY_KEY_ID = "rzp_test_x"
+    settings.EXPO_PUSH_ENABLED = False
+    client = APIClient()
+    assert join(client, setup).status_code == 201
+    profile = TechnicianProfile.objects.get(user__phone_e164="+919840011223")
+    with mock.patch("domains.payments.services.get_provider", return_value=FeeLinkProvider()):
+        early = client.post("/api/v1/technicians/joining-fee/link/", {}, format="json")
+        assert early.status_code == 400 and "verified your documents" in early.content.decode()
+
+        TechnicianProfile.objects.filter(id=profile.id).update(verification_status="VERIFIED", is_active=True)
+        link = client.post("/api/v1/technicians/joining-fee/link/", {}, format="json")
+    assert link.status_code == 201, link.content
+    assert link.json() == {"payment_url": "https://rzp.io/i/fee", "amount_paise": 1000000}
+
+    url = f"/api/v1/admin/technicians/{profile.id}/"
+    assert setup["admin"].patch(url, {"app_login_enabled": True}, format="json").status_code == 400  # not paid yet
+
+    # Back from the payment page: the status check marks it paid even before the webhook.
+    with mock.patch("domains.payments.services.get_provider", return_value=FeeLinkProvider("paid", 1000000)):
+        fee = client.get("/api/v1/technicians/joining-fee/").json()
+    assert fee["status"] == "PAID" and fee["method"] == "ONLINE" and fee["settled"] is True
+    assert client.get("/api/v1/technicians/jobs/").status_code == 403  # still waiting for activation
+
+    assert setup["admin"].patch(url, {"app_login_enabled": True}, format="json").status_code == 200
+    assert client.get("/api/v1/technicians/jobs/").status_code == 200
+
+
+def test_fee_link_webhook_marks_the_fee_paid(setup, settings):  # noqa: F811
+    settings.RAZORPAY_ENABLED = True
+    settings.RAZORPAY_KEY_ID = "rzp_test_x"
+    settings.RAZORPAY_WEBHOOK_SECRET = "whsec"
+    settings.EXPO_PUSH_ENABLED = False
+    join(APIClient(), setup)
+    TechnicianJoiningFee.objects.update(provider_link_id="plink_fee_2")
+    payload = {"event": "payment_link.paid", "payload": {
+        "payment_link": {"entity": {"id": "plink_fee_2", "amount_paid": 1000000}},
+        "payment": {"entity": {"id": "pay_fee_2", "amount": 1000000}}}}
+    with mock.patch("domains.payments.views.get_provider", return_value=FeeLinkProvider()):
+        response = APIClient().post("/api/v1/payments/razorpay/webhook/", data=json.dumps(payload),
+                                    content_type="application/json", HTTP_X_RAZORPAY_SIGNATURE="good")
+    assert response.status_code == 200, response.content
+    fee = TechnicianJoiningFee.objects.get()
+    assert fee.status == "PAID" and fee.provider_payment_id == "pay_fee_2"
+
+
+def test_wallet_recharge_waits_for_verification(setup, wallet_on, razorpay_on):  # noqa: F811
+    client = APIClient()
+    join(client, setup, terms_accepted="true")
+    response = client.post("/api/v1/technicians/wallet/recharge/", {}, format="json")
+    assert response.status_code == 400 and "verified your documents" in response.content.decode()
+
+
+def test_partner_gets_a_push_when_verified_and_when_activated(setup, settings, django_capture_on_commit_callbacks):  # noqa: F811
+    settings.EXPO_PUSH_ENABLED = True
+    join(APIClient(), setup)
+    profile = TechnicianProfile.objects.get(user__phone_e164="+919840011223")
+    DeviceToken.objects.create(user=profile.user, platform="ANDROID", token="ExponentPushToken[p]")
+    url = f"/api/v1/admin/technicians/{profile.id}/"
+    with mock.patch("domains.notifications.expo_push.requests.post", return_value=FakeResponse([{"status": "ok"}])) as post:
+        with django_capture_on_commit_callbacks(execute=True):
+            setup["admin"].patch(url, {"background_verification_status": "VERIFIED", "is_active": True}, format="json")
+        with django_capture_on_commit_callbacks(execute=True):
+            setup["admin"].patch(url, {"joining_fee": {"status": "PAID", "method": "CASH", "reference": "R1"}}, format="json")
+        with django_capture_on_commit_callbacks(execute=True):
+            assert setup["admin"].patch(url, {"app_login_enabled": True}, format="json").status_code == 200
+    titles = [call.kwargs["json"][0]["title"] for call in post.call_args_list]
+    assert titles == ["Documents verified", "Your account is active"]
+    assert post.call_args_list[0].kwargs["json"][0]["channelId"] == "updates"

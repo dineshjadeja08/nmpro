@@ -56,7 +56,7 @@ def profile_data(profile):
             "experience_years": profile.experience_years, "bio": profile.bio,
             "requested_zone_ids": profile.requested_zone_ids,
             "verification_status": profile.verification_status, "is_active": profile.is_active,
-            "is_online": profile.is_online,
+            "is_online": profile.is_online, "app_login_enabled": profile.app_login_enabled,
             "skills": [{"id": str(s.id), "code": s.code, "is_verified": s.is_verified} for s in profile.skills.all()],
             "zones": [{"id": str(z.zone_id), "name": z.zone.name,
                        "postal_code": z.zone.postal_code} for z in profile.zones.select_related("zone")],

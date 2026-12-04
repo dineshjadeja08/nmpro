@@ -515,6 +515,7 @@ class AdminTechnicianView(APIView):
         for bool_field in ("is_active", "is_online", "whatsapp_notifications_enabled"):
             if bool_field in request.data:
                 setattr(p, bool_field, bool(request.data[bool_field]))
+        verified_before = p.verification_status == "VERIFIED"
         if "background_verification_status" in request.data:
             p.verification_status = serializers.ChoiceField(
                 choices=["REGISTERED", "PENDING_DOCUMENTS", "UNDER_REVIEW", "VERIFIED", "REJECTED", "SUSPENDED"]
@@ -541,9 +542,13 @@ class AdminTechnicianView(APIView):
             p.app_login_enabled = False  # suspending or un-approving always removes app access
             access_enabled_now = False
         p.save()
+        from domains.technicians.messaging import push_status
+        if p.verification_status == "VERIFIED" and not verified_before:
+            push_status(p, "TECHNICIAN_VERIFIED")  # partner app: "Documents verified — pay the joining fee"
         if access_enabled_now:
             from domains.technicians.messaging import notify_technician
             notify_technician(p, "TECHNICIAN_APP_ACCESS_ENABLED")
+            push_status(p, "TECHNICIAN_APP_ACCESS_ENABLED")
 
         if "supported_service_ids" in request.data:
             svc_ids = [str(x) for x in (request.data.get("supported_service_ids") or [])]

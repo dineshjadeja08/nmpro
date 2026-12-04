@@ -50,3 +50,25 @@ def job_assigned(sender, instance, created, **kwargs):
             notify_technician(job.technician, "TECHNICIAN_JOB_ASSIGNED", job.booking)
 
     transaction.on_commit(send)
+
+
+# Partner app push for each onboarding step (Expo push, "updates" channel). Best effort, after the commit.
+STATUS_PUSH = {
+    "TECHNICIAN_VERIFIED": ("Documents verified", "Pay the joining fee in the NMPRO Partner app to continue."),
+    "TECHNICIAN_JOINING_FEE_PAID": ("Payment received", "Thank you! Our team will activate your account soon."),
+    "TECHNICIAN_APP_ACCESS_ENABLED": ("Your account is active", "Go online in the NMPRO Partner app to start getting jobs."),
+}
+
+
+def push_status(profile, event):
+    if event not in STATUS_PUSH:
+        return
+    title, body = STATUS_PUSH[event]
+    user_id = profile.user_id
+
+    def send():
+        from domains.notifications.expo_push import send_to_user
+
+        send_to_user(user_id, title, body, {"type": event}, channel_id="updates", sound="default")
+
+    transaction.on_commit(send)

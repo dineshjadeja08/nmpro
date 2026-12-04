@@ -136,6 +136,9 @@ def review_application(actor, profile_id, target, note=""):
                                           actor=actor, note=note)
     audit(actor, f"TECHNICIAN_{target}", "TechnicianProfile", profile.id)
     notify(profile.user, f"TECHNICIAN_{target}")
+    from .messaging import push_status
+
+    push_status(profile, f"TECHNICIAN_{target}")
     return profile
 
 
