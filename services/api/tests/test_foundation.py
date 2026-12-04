@@ -28,8 +28,10 @@ def test_catalog_only_active_services_and_no_invented_price():
     Service.objects.create(category=category, slug="hidden", name="Hidden", summary="Hidden", is_active=False)
     response = APIClient().get("/api/v1/catalog/")
     assert response.status_code == 200
-    assert [s["slug"] for s in response.json()["services"]] == ["ac-repair"]
-    assert response.json()["services"][0]["starting_price_paise"] is None
+    services = {service["slug"]: service for service in response.json()["services"]}
+    assert "ac-repair" in services
+    assert "hidden" not in services
+    assert services["ac-repair"]["starting_price_paise"] is None
 
 
 @pytest.mark.django_db

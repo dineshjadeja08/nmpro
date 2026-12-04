@@ -99,9 +99,10 @@ def seed_trades(apps, schema_editor):
 
     categories = {}
     for trade in SERVICES:
-        category = Category.objects.filter(slug=trade).first()
-        if category is None:
-            raise RuntimeError(f"{trade} category must exist before seeding its services")
+        category, _ = Category.objects.get_or_create(
+            slug=trade,
+            defaults={"name": trade.title(), "is_active": True},
+        )
         categories[trade] = category
 
     zones = list(Zone.objects.filter(is_active=True, city__is_active=True))

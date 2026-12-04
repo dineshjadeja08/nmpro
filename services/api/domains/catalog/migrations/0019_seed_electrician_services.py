@@ -53,9 +53,9 @@ def seed_electrician(apps, schema_editor):
     Zone = apps.get_model("locations", "Zone")
     ServiceCoverage = apps.get_model("locations", "ServiceCoverage")
 
-    category = Category.objects.filter(slug="electrician").first()
-    if category is None:
-        raise RuntimeError("Electrician category must exist before seeding its services")
+    category, _ = Category.objects.get_or_create(
+        slug="electrician", defaults={"name": "Electrician", "is_active": True},
+    )
     zones = list(Zone.objects.filter(is_active=True, city__is_active=True))
 
     for order, (group, name, rupees, description, minutes, starts_at) in enumerate(SERVICES, 1):
