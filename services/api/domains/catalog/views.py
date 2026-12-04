@@ -1,4 +1,5 @@
 import mimetypes
+import re
 from uuid import UUID
 
 from django.conf import settings
@@ -84,15 +85,23 @@ def _service_rating(service):
     return (round(avg, 1) if avg is not None else None), (count or 0)
 
 
+def _cleaning_size_sort_key(package):
+    if package.name.lower().startswith("under "):
+        return 0
+    match = re.match(r"^\d+", package.name)
+    return int(match.group()) if match else 999999
+
+
 def serialize_service(service, zone=None):
     main_img = service.cover_image_display
     banner_img = service.landing_thumbnail_display
     rating_avg, review_count = _service_rating(service)
     packages_data = []
     cheapest = None
-    for p in service.packages.all():
-        if not p.is_active:
-            continue
+    active_packages = [p for p in service.packages.all() if p.is_active]
+    if service.category.slug == "full-house-cleaning":
+        active_packages.sort(key=_cleaning_size_sort_key)
+    for p in active_packages:
         pricing = package_pricing(p, zone)
         if pricing["price_paise"] is not None and (cheapest is None or pricing["price_paise"] < cheapest["price_paise"]):
             cheapest = pricing

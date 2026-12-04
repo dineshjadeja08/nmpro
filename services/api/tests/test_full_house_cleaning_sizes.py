@@ -6,6 +6,7 @@ import pytest
 from django.apps import apps
 
 from domains.catalog.models import Category, PricingRule, Service, ServicePackage
+from domains.catalog.views import serialize_service
 from domains.locations.models import City, ServiceCoverage, Zone
 
 
@@ -44,6 +45,7 @@ def test_full_house_cleaning_sizes_are_priced_and_serviceable():
         assert service.starting_price_paise == min(prices) * 100
         assert ServiceCoverage.objects.filter(service=service, is_active=True).count() == len(zones)
         assert ServicePackage.objects.filter(service=service, is_active=True).count() == len(sizes)
+        assert [row["name"] for row in serialize_service(service)["packages"]] == list(sizes)
         for size, rupees in zip(sizes, prices):
             package = ServicePackage.objects.get(service=service, name=size)
             assert package.skill_code == "FULL_HOUSE_CLEANING_SPECIALIST"
