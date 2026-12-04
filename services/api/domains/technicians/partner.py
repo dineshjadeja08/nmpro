@@ -68,8 +68,11 @@ class JoinRequestInput(serializers.Serializer):
     skills = serializers.ListField(child=serializers.CharField(max_length=60), min_length=1, max_length=30)
     zone_ids = serializers.ListField(child=serializers.UUIDField(), required=False, default=list, max_length=50)
     consent = serializers.BooleanField()
-    challenge_id = serializers.UUIDField()
-    code = serializers.CharField(max_length=8)
+    # The phone is proved either by our own OTP (challenge_id + code, the website) or by a Firebase phone
+    # sign-in ID token (the partner app, where Firebase sends the SMS).
+    challenge_id = serializers.UUIDField(required=False)
+    code = serializers.CharField(max_length=8, required=False)
+    firebase_token = serializers.CharField(max_length=4096, required=False)
     # Optional extras from the partner app's registration form.
     alt_phone = serializers.CharField(max_length=16, required=False, allow_blank=True, default="")
     email = serializers.EmailField(max_length=254, required=False, allow_blank=True, default="")
@@ -89,6 +92,8 @@ class JoinRequestInput(serializers.Serializer):
         return self.validate_phone(value) if value.strip() else ""
 
     def validate(self, attrs):
+        if not attrs.get("firebase_token") and not (attrs.get("challenge_id") and attrs.get("code")):
+            raise serializers.ValidationError({"code": "Verify your phone number with the code we sent."})
         if settings.PARTNER_WALLET_ENABLED and not attrs.get("terms_accepted"):
             raise serializers.ValidationError({"terms_accepted": "Please accept the service agreement."})
         if (attrs.get("latitude") is None) != (attrs.get("longitude") is None):
@@ -205,7 +210,7 @@ class JoinRequestView(APIView):
             return [part.strip() for item in raw for part in str(item).split(",") if part.strip()]
 
         data = {key: src.get(key) for key in ("name", "phone", "city", "experience_years", "about", "consent",
-                                              "challenge_id", "code", "alt_phone", "email", "latitude", "longitude",
+                                              "challenge_id", "code", "firebase_token", "alt_phone", "email", "latitude", "longitude",
                                               "terms_accepted")
                 if src.get(key) not in (None, "")}
         data["skills"], data["zone_ids"] = many("skills"), many("zone_ids")
@@ -227,13 +232,17 @@ class JoinRequestView(APIView):
         kyc_types = {kind: _sniff(f) for kind, f in kyc.items()}
         complete = bool(id_doc) or (len(kyc) == 3 and photo is not None)
 
-        from domains.users.views import consume_otp
+        from domains.users.views import consume_otp, firebase_phone
 
         User = get_user_model()
-        with transaction.atomic():
-            ok = consume_otp(values["phone"], str(values["challenge_id"]), values["code"])
-        if not ok:
-            raise serializers.ValidationError({"code": "The code is incorrect."})
+        if values.get("firebase_token"):
+            if firebase_phone(values["firebase_token"]) != values["phone"]:
+                raise serializers.ValidationError({"phone": "This is not the phone number you verified."})
+        else:
+            with transaction.atomic():
+                ok = consume_otp(values["phone"], str(values["challenge_id"]), values["code"])
+            if not ok:
+                raise serializers.ValidationError({"code": "The code is incorrect."})
         try:
             with transaction.atomic():
                 user, _ = User.objects.get_or_create(phone_e164=values["phone"],

@@ -167,6 +167,42 @@ class OTPVerifyView(APIView):
         return Response({"id": user.pk, "phone_e164": phone, **tokens})
 
 
+def firebase_phone(id_token):
+    """The +91 phone number a Firebase phone sign-in ID token proves. Raises a 400 for a bad token."""
+    if settings.PHONE_AUTH_DISABLED:
+        raise ProviderUnavailable("Phone sign-in is not configured yet.")
+    if not id_token or not isinstance(id_token, str):
+        raise ValidationError({"id_token": ["Firebase ID token is required."]})
+    try:
+        claims = FirebaseAuthProvider().verify_token(id_token)
+    except FirebaseTokenInvalid as exc:
+        raise ValidationError({"id_token": [str(exc) or "The sign-in code could not be verified."]}) from exc
+    except FirebaseUnavailable as exc:
+        raise ProviderUnavailable("Firebase sign-in is temporarily unavailable.") from exc
+    return valid_phone(claims.get("phone_number", ""))
+
+
+@method_decorator(csrf_protect_unless_app, name="dispatch")
+class PartnerFirebaseAuthView(APIView):
+    """NMPRO Partner app sign-in: Firebase sends and checks the SMS code, we check the partner and issue tokens."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "otp_verify"
+
+    def post(self, request):
+        phone = firebase_phone(request.data.get("id_token"))
+        require_partner_app_access(phone)
+        User = get_user_model()
+        user = User.objects.get(phone_e164=phone)
+        if not user.is_active:
+            raise PermissionDenied("Your partner account is inactive. Please contact NammaPros.")
+        login(request._request, user, backend="django.contrib.auth.backends.ModelBackend")
+        request._request.session["privileged_verified_at"] = timezone.now().timestamp()
+        return Response({"id": user.pk, "phone_e164": phone, **issue_token_pair(user)})
+
+
 @method_decorator(csrf_protect, name="dispatch")
 class FirebaseAuthView(APIView):
     """Customer-only authentication via Firebase Phone Auth OTP."""
