@@ -226,7 +226,7 @@ export function ServiceDetailModal({ service: baseService, onClose, syncUrl = tr
                         <span className="font-normal text-[#57534E]">({totalReviewCount} reviews)</span>
                       </span>
                     )}
-                    {pkg && (
+                    {pkg && pkg.duration_minutes > 0 && (
                       <span className="inline-flex items-center gap-1 font-medium">
                         <Clock size={13} strokeWidth={1.75} className="text-[#800020]" />
                         <span>{pkg.duration_minutes} mins</span>
@@ -259,6 +259,8 @@ export function ServiceDetailModal({ service: baseService, onClose, syncUrl = tr
                 <h3 id={`${titleId}-options`} className="text-base font-bold text-[#1C1917]">
                   {service.category === "water-tank-cleaning"
                     ? "Choose your tank size"
+                    : service.category === "full-house-cleaning"
+                      ? "Choose your home size"
                     : packages.every((p) => /inch/i.test(p.name))
                       ? "Choose your TV size"
                       : "Choose an option"}
@@ -294,7 +296,7 @@ export function ServiceDetailModal({ service: baseService, onClose, syncUrl = tr
                                 <span className="ml-1.5 text-xs text-[#78716C] line-through">{formatInr(pOrig)}</span>
                               )}
                             </span>
-                            <span className="mt-0.5 block text-[11px] text-[#78716C]">{p.duration_minutes} mins</span>
+                            {p.duration_minutes > 0 && <span className="mt-0.5 block text-[11px] text-[#78716C]">{p.duration_minutes} mins</span>}
                           </button>
                           {inCart ? (
                             <span className="mt-2.5 inline-flex h-9 items-center justify-between rounded-lg border border-[#800020] bg-[#F6E7EB] text-sm font-bold text-[#800020]">
