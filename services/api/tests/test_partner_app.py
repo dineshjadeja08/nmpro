@@ -380,3 +380,25 @@ def test_partner_app_joins_and_signs_in_with_firebase_phone_auth(setup):
     assert not User.objects.filter(phone_e164="+919840099998").exists()
     assert APIClient().post("/api/v1/auth/firebase/partner/", {"id_token": ""}, format="json",
                             **headers).status_code == 400
+
+
+def test_partner_app_joins_then_uploads_each_document_then_submits(setup):
+    """The app sends details first, then one photo per request (small, retryable), then submits for review."""
+    app = APIClient()
+    headers = {"HTTP_X_NMPRO_CLIENT": "partner-app"}
+    body = {"name": "Step Pro", "phone": "9840011311", "city": "Chennai", "skills": "AC", "consent": "true",
+            "zone_ids": str(setup["zone"].id), "firebase_token": "dev-token:+919840011311"}
+    joined = app.post("/api/v1/technicians/join-requests/", body, format="multipart", **headers)
+    assert joined.status_code == 201, joined.content
+    assert joined.json()["status"] == "PENDING_DOCUMENTS"
+    auth = {"HTTP_AUTHORIZATION": f"Bearer {joined.json()['access']}", **headers}
+    for kind in ("AADHAAR_FRONT", "AADHAAR_BACK", "PAN", "ADDRESS", "PROFILE_PHOTO"):
+        up = APIClient().post("/api/v1/technicians/documents/",
+                              {"kind": kind, "file": SimpleUploadedFile("d.jpg", JPEG, content_type="image/jpeg")},
+                              format="multipart", **auth)
+        assert up.status_code == 201, (kind, up.content)
+    submitted = APIClient().post("/api/v1/technicians/submit/", {}, format="json", **auth)
+    assert submitted.status_code == 200, submitted.content
+    assert TechnicianProfile.objects.get(user__phone_e164="+919840011311").verification_status == "UNDER_REVIEW"
+    again = APIClient().post("/api/v1/technicians/submit/", {}, format="json", **auth)
+    assert again.status_code == 409  # a repeated tap is harmless; the app treats it as done
