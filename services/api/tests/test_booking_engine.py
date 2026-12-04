@@ -220,6 +220,32 @@ def test_webhook_signature_and_duplicate_event(monkeypatch, settings):
 
 
 @pytest.mark.django_db
+def test_customer_receipt_download_requires_captured_payment_and_owner(setup_booking):
+    from domains.payments.models import Payment
+
+    s = setup_booking
+    held = hold(s["client"], s["package"], s["address"], s["slot"]).json()
+    quote = s["client"].post("/api/v1/checkout/quote/", {"hold_id": held["id"]}, format="json").json()
+    response = s["client"].post("/api/v1/bookings/", {"hold_id": held["id"], "quote_id": quote["id"],
+        "accepted_total_paise": 49000, "terms_accepted": True}, format="json", HTTP_IDEMPOTENCY_KEY="receipt-template")
+    assert response.status_code == 201, response.content
+    booking = Booking.objects.get(id=response.json()["id"])
+    url = f"/api/v1/bookings/{booking.id}/receipt/"
+    assert s["client"].get(url).status_code == 404
+
+    Payment.objects.create(booking=booking, provider_payment_id="pay_receipt_template_test",
+                           amount_paise=4900, status="CAPTURED", payment_type="INITIAL",
+                           payment_method="ONLINE", verified_at=timezone.now())
+    other_client = APIClient()
+    other_client.force_authenticate(user=s["other"])
+    assert other_client.get(url).status_code == 404
+    receipt = s["client"].get(url)
+    assert receipt.status_code == 200
+    assert receipt["Content-Type"] == "application/pdf"
+    assert b"".join(receipt.streaming_content).startswith(b"%PDF-")
+
+
+@pytest.mark.django_db
 def test_invoice_pdf_renderer_and_owner_download_guard(setup_booking):
     from datetime import date
     from types import SimpleNamespace
