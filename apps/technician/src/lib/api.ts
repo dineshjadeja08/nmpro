@@ -19,7 +19,7 @@ export type EarningsReport = {
   buckets: { label: string; amount_paise: number; jobs: number }[];
   rows: { id: string; date: string; booking_reference: string; service: string; job_id: string; amount_paise: number; method: "CASH" | "UPI"; kind: string }[];
 };
-export type JoiningFee = { amount_paise: number; status: "PENDING" | "PAID" | "WAIVED"; method: string; paid_at: string | null; reference: string; settled: boolean; online_available: boolean; valid_until: string | null; membership_active: boolean; renewal_due: boolean; leads_this_year: number; leads_per_year: number | null };
+export type JoiningFee = { amount_paise: number; status: "PENDING" | "PAID" | "WAIVED"; method: string; paid_at: string | null; reference: string; settled: boolean; payable: boolean; online_available: boolean; valid_until: string | null; membership_active: boolean; renewal_due: boolean; leads_this_year: number; leads_per_year: number | null };
 export type FeeOrder = { order_id: string; key_id: string; amount_paise: number; currency: string; name: string; phone: string };
 export type CollectInfo = { service_due_paise: number; extra_work_due_paise: number; total_due_paise: number; payment_status: string; can_collect: boolean; upi_uri: string; upi_payee: string };
 

@@ -73,7 +73,9 @@ export function FeePage({ onSignOut }: { onSignOut: () => void }) {
           <>
             <p className="muted">{t("feeHint")}</p>
             <p className="big-number">{money(fee.amount_paise)}</p>
-            {fee.online_available ? (
+            {!fee.payable ? (
+              <p className="message warn" role="status">Your documents are under review. You can pay the joining fee after verification.</p>
+            ) : fee.online_available ? (
               <button className="btn block huge" disabled={busy} onClick={pay}>{busy ? t("loading") : `${t("payOnline")} ${money(fee.amount_paise)}`}</button>
             ) : <p className="message warn">{t("feeOffline")}</p>}
           </>

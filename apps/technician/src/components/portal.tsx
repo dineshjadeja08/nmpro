@@ -89,10 +89,12 @@ function PortalInner() {
           // Signed in but jobs are locked: unpaid joining fee first, otherwise waiting for approval.
           const [fee, me] = await Promise.all([api.joiningFee().catch(() => null), api.me().catch(() => null)]);
           if (!active) return;
-          setFeeDue(Boolean(fee && !fee.settled) || path === "/fee");
+          setFeeDue(Boolean(fee && !fee.settled && fee.payable) || path === "/fee");
           setFirstJoin(Boolean(fee && !fee.paid_at));
-          setInReview(Boolean(me && ["UNDER_REVIEW", "PENDING_DOCUMENTS"].includes(me.verification_status)));
-          setBlocked(e.message);
+          setInReview(Boolean((fee && !fee.payable) || (me && ["UNDER_REVIEW", "PENDING_DOCUMENTS"].includes(me.verification_status))));
+          setBlocked(fee && !fee.payable
+            ? "Your documents are under review. You can pay the joining fee after verification."
+            : e.message);
         } else router.replace("/welcome");
       } finally {
         if (active) setLoading(false);

@@ -353,3 +353,30 @@ def test_mobile_app_can_join_without_csrf_cookie_and_gets_tokens(setup):
     access = response.json()["access"]
     fee = APIClient().get("/api/v1/technicians/joining-fee/", HTTP_AUTHORIZATION=f"Bearer {access}")
     assert fee.status_code == 200
+
+
+def test_partner_app_joins_and_signs_in_with_firebase_phone_auth(setup):
+    """The partner app's SMS code comes from Firebase: it sends the Firebase ID token instead of our OTP."""
+    app = APIClient(enforce_csrf_checks=True)
+    headers = {"HTTP_X_NMPRO_CLIENT": "partner-app"}
+    body = {"name": "Firebase Pro", "phone": "9840011288", "city": "Chennai", "skills": "AC", "consent": "true",
+            "zone_ids": str(setup["zone"].id), "firebase_token": "dev-token:+919840011299",
+            "id_document": SimpleUploadedFile("id.jpg", JPEG, content_type="image/jpeg")}
+    assert app.post("/api/v1/technicians/join-requests/", body, format="multipart", **headers).status_code == 400
+    body["firebase_token"] = "dev-token:+919840011288"
+    body["id_document"] = SimpleUploadedFile("id.jpg", JPEG, content_type="image/jpeg")
+    joined = app.post("/api/v1/technicians/join-requests/", body, format="multipart", **headers)
+    assert joined.status_code == 201, joined.content
+    assert TechnicianProfile.objects.filter(user__phone_e164="+919840011288").exists()
+
+    signin = APIClient(enforce_csrf_checks=True)
+    ok = signin.post("/api/v1/auth/firebase/partner/", {"id_token": "dev-token:+919840011288"}, format="json",
+                     **headers)
+    assert ok.status_code == 200, ok.content
+    assert ok.json()["access"] and ok.json()["phone_e164"] == "+919840011288"
+    stranger = APIClient().post("/api/v1/auth/firebase/partner/", {"id_token": "dev-token:+919840099998"},
+                                format="json", **headers)
+    assert stranger.status_code == 403
+    assert not User.objects.filter(phone_e164="+919840099998").exists()
+    assert APIClient().post("/api/v1/auth/firebase/partner/", {"id_token": ""}, format="json",
+                            **headers).status_code == 400
