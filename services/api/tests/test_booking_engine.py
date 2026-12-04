@@ -706,13 +706,21 @@ def test_lazy_session_user_can_save_address_and_confirm_booking(setup_booking):
 
 @pytest.mark.django_db
 def test_booking_slots_are_generated_once_for_active_service_area(setup_booking, settings):
-    from domains.bookings.services import ensure_booking_slots
+    from domains.bookings.services import available_slots, ensure_booking_slots
 
     settings.BOOKING_AUTO_SLOTS_ENABLED = True
     s = setup_booking
     ensure_booking_slots(s["package"], s["zone"])
     first_count = AppointmentSlot.objects.filter(package=s["package"], zone=s["zone"]).count()
-    assert first_count >= 21
+    assert first_count >= 35
+    generated = AppointmentSlot.objects.filter(package=s["package"], zone=s["zone"])
+    generated_hours = {timezone.localtime(slot.start_at).hour for slot in generated}
+    assert {8, 10, 12, 14, 16}.issubset(generated_hours)
+    listed = available_slots(
+        s["package"], s["address"], timezone.now(), timezone.now() + timedelta(days=8),
+    )
+    assert listed
+    assert all(timezone.localtime(slot["start_at"]).hour in {8, 10, 12, 14, 16} for slot in listed)
     ensure_booking_slots(s["package"], s["zone"])
     assert AppointmentSlot.objects.filter(package=s["package"], zone=s["zone"]).count() == first_count
 

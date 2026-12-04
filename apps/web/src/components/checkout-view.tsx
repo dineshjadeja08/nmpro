@@ -29,9 +29,9 @@ import { useServiceLocation } from "@/components/location-provider";
 import { QuickOtpSheet } from "@/components/quick-otp-sheet";
 import {
   EMPTY_ADDRESS,
-  formatFullSlot,
+  formatFullSlotRange,
   formatRupees,
-  formatSlotTime,
+  formatSlotRange,
   getIstDayKey,
   getIstHour,
   loadRazorpayCheckout,
@@ -406,7 +406,7 @@ export function CheckoutView({ services, requestedService }: { services: Service
             action={quote && selectedSlot ? <SmallButton onClick={() => setSlotOpen(true)}>Change</SmallButton> : null}
           >
             {quote && selectedSlot ? (
-              <p className="text-sm text-[#57534E]">{formatFullSlot(selectedSlot.start_at)}</p>
+              <p className="text-sm text-[#57534E]">{formatFullSlotRange(selectedSlot)}</p>
             ) : step === 3 ? (
               <button type="button" disabled={preparing} onClick={() => setSlotOpen(true)} className="mt-1 h-11 w-full rounded-lg bg-[#800020] text-sm font-bold text-white hover:bg-[#5e0017] disabled:opacity-60">
                 {preparing ? "Reserving your time…" : "Choose date & time"}
@@ -719,7 +719,7 @@ function SlotDialog({ packageId, address, initial, onClose, onConfirm }: {
     ];
     for (const s of list) {
       const h = getIstHour(s.start_at);
-      g[h < 12 ? 0 : h < 17 ? 1 : 2].items.push(s);
+      g[h < 12 ? 0 : h < 16 ? 1 : 2].items.push(s);
     }
     return g.filter((x) => x.items.length > 0);
   }, [slots, activeDay]);
@@ -732,7 +732,7 @@ function SlotDialog({ packageId, address, initial, onClose, onConfirm }: {
       footer={
         <button type="button" disabled={!picked} onClick={() => picked && onConfirm(picked)}
           className="h-12 w-full rounded-lg bg-[#800020] text-sm font-bold text-white hover:bg-[#5e0017] disabled:opacity-45">
-          {picked ? `Confirm ${formatFullSlot(picked.start_at)}` : "Select a time"}
+          {picked ? `Confirm ${formatFullSlotRange(picked)}` : "Select a time"}
         </button>
       }
     >
@@ -781,7 +781,7 @@ function SlotDialog({ packageId, address, initial, onClose, onConfirm }: {
                           full ? "cursor-not-allowed border-transparent bg-stone-100 text-stone-400 line-through"
                             : on ? "border-[#800020] bg-[#FBF4F5] text-[#800020] ring-1 ring-[#800020]"
                               : "border-[#E8E1DB] bg-white text-[#1C1917] hover:border-[#800020]"}`}>
-                        {formatSlotTime(s.start_at)}
+                        {formatSlotRange(s)}
                       </button>
                     );
                   })}

@@ -122,11 +122,11 @@ class Command(BaseCommand):
                 p_rule.save()
 
         # 3. Create appointment slots for the next 7 days
-        now = timezone.now()
+        today = timezone.localdate()
         created_slots = 0
         for day_offset in range(1, 8):
-            target_date = (now + datetime.timedelta(days=day_offset)).date()
-            for hour in [9, 13, 16]:  # 9 AM, 1 PM, 4 PM
+            target_date = today + datetime.timedelta(days=day_offset)
+            for hour in [8, 10, 12, 14, 16]:
                 start_dt = timezone.make_aware(datetime.datetime.combine(target_date, datetime.time(hour, 0)))
                 end_dt = start_dt + datetime.timedelta(hours=2)
                 for pkg in all_packages:

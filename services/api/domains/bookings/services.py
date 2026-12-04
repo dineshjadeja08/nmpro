@@ -96,7 +96,7 @@ def ensure_booking_slots(package: ServicePackage, zone: Zone) -> None:
     starts = [
         timezone.make_aware(datetime.combine(today + timedelta(days=day), time(hour, 0)))
         for day in range(1, 8)
-        for hour in (9, 13, 16)
+        for hour in (8, 10, 12, 14, 16)
     ]
     existing = set(AppointmentSlot.objects.filter(
         package=package, zone=zone, start_at__in=starts,
@@ -126,6 +126,13 @@ def available_slots(package: ServicePackage, address: Address, start, end, inclu
     result = []
     pilot_remaining_by_day = {}
     for slot in slots:
+        local_start = timezone.localtime(slot.start_at)
+        if settings.BOOKING_AUTO_SLOTS_ENABLED and (
+            local_start.hour not in (8, 10, 12, 14, 16)
+            or local_start.minute != 0
+            or slot.end_at - slot.start_at != timedelta(hours=2)
+        ):
+            continue
         if any(c.start_at < slot.end_at and c.end_at > slot.start_at for c in closures):
             continue
         if slot.start_at < now + timedelta(minutes=slot.minimum_lead_minutes):

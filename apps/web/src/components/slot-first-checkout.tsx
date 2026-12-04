@@ -105,6 +105,14 @@ export function formatSlotTime(iso: string) {
   }).format(new Date(iso));
 }
 
+export function formatSlotRange(slot: { start_at: string; end_at: string }) {
+  return `${formatSlotTime(slot.start_at)} - ${formatSlotTime(slot.end_at)}`;
+}
+
+export function formatFullSlotRange(slot: { start_at: string; end_at: string }) {
+  return `${formatFullSlot(slot.start_at)} - ${formatSlotTime(slot.end_at)}`;
+}
+
 export function formatFullSlot(iso: string) {
   return new Intl.DateTimeFormat("en-IN", {
     timeZone: "Asia/Kolkata",
@@ -369,7 +377,7 @@ export function SlotFirstCheckout({
     for (const s of daySlots) {
       const hr = getIstHour(s.start_at);
       if (hr < 12) morning.push(s);
-      else if (hr < 17) afternoon.push(s);
+      else if (hr < 16) afternoon.push(s);
       else evening.push(s);
     }
     return [
@@ -795,7 +803,7 @@ export function SlotFirstCheckout({
           </div>
           <div className="flex justify-between gap-4 border-b border-[#E8E1DB] pb-2.5">
             <span className="text-[#57534E]">When</span>
-            <strong className="text-right text-[#1C1917]">{formatFullSlot(confirmedBooking.slot.start_at)}</strong>
+            <strong className="text-right text-[#1C1917]">{formatFullSlotRange(confirmedBooking.slot)}</strong>
           </div>
           <div className="flex justify-between gap-4">
             <span className="text-[#57534E]">Where</span>
@@ -1171,7 +1179,7 @@ export function SlotFirstCheckout({
                                       : "border border-[#E8E1DB] bg-[#FBF8F5] text-[#1C1917] hover:border-[#800020]"
                                 }`}
                               >
-                                <span className="block">{formatSlotTime(slot.start_at)}</span>
+                                <span className="block">{formatSlotRange(slot)}</span>
                                 <span className={`block text-[10px] font-medium ${chosen ? "text-white/85" : "text-[#57534E]"}`}>
                                   {full ? "Full" : `${slot.remaining} left`}
                                 </span>
@@ -1439,7 +1447,7 @@ export function SlotFirstCheckout({
                   <span className="flex items-center gap-1.5 text-xs font-semibold text-[#57534E]">
                     <Clock size={14} strokeWidth={1.5} className="text-[#800020]" /> When
                   </span>
-                  <p className="text-right font-bold text-[#1C1917]">{formatFullSlot(selectedSlot.start_at)}</p>
+                  <p className="text-right font-bold text-[#1C1917]">{formatFullSlotRange(selectedSlot)}</p>
                 </div>
 
                 <div className="flex items-start justify-between gap-3 border-b border-[#E8E1DB] pb-3">
@@ -1633,7 +1641,7 @@ export function SlotFirstCheckout({
               <div className="flex justify-between gap-2">
                 <dt className="text-[#57534E]">When</dt>
                 <dd className="text-right font-semibold text-[#1C1917]">
-                  {selectedSlot ? formatFullSlot(selectedSlot.start_at) : "Pick a slot"}
+                  {selectedSlot ? formatFullSlotRange(selectedSlot) : "Pick a slot"}
                 </dd>
               </div>
               <div className="flex justify-between gap-2">

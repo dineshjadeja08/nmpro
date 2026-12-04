@@ -1158,11 +1158,11 @@ class Command(BaseCommand):
         deactivated_svcs = Service.objects.exclude(slug__in=canonical_service_slugs).exclude(category__slug__in=trade_slugs).update(is_active=False)
 
         # Seed appointment slots for active packages across the next 7 days in bulk
-        now = timezone.now()
+        today = timezone.localdate()
         pending_slots = []
         for day_offset in range(1, 8):
-            target_date = (now + datetime.timedelta(days=day_offset)).date()
-            for hour in [9, 13, 16]:
+            target_date = today + datetime.timedelta(days=day_offset)
+            for hour in [8, 10, 12, 14, 16]:
                 start_dt = timezone.make_aware(datetime.datetime.combine(target_date, datetime.time(hour, 0)))
                 end_dt = start_dt + datetime.timedelta(hours=2)
                 for pkg in active_packages:
