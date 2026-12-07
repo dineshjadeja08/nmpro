@@ -61,7 +61,16 @@ def profile_data(profile):
             "zones": [{"id": str(z.zone_id), "name": z.zone.name,
                        "postal_code": z.zone.postal_code} for z in profile.zones.select_related("zone")],
             "documents": [{"id": str(d.id), "kind": d.kind, "status": d.status}
-                          for d in profile.documents.all()]}
+                          for d in profile.documents.all()],
+            # Why the team rejected the application, so the partner can fix it and send it again.
+            "review_note": _rejection_note(profile)}
+
+
+def _rejection_note(profile):
+    if profile.verification_status != "REJECTED":
+        return ""
+    event = profile.verification_events.filter(to_status="REJECTED").order_by("-created_at").first()
+    return event.note if event else ""
 
 
 def offer_data(offer):

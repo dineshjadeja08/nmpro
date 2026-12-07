@@ -114,9 +114,10 @@ def consume_otp(phone, challenge_id, code):
     return True
 
 
-def require_partner_app_access(phone):
+def require_partner_app_access(phone, allow_rejected=False):
     """Registered partners may sign in to follow their onboarding: under verification → pay the joining fee
-    (only once verified) → wait for the admin to activate the account. Jobs stay locked until activation."""
+    (only once verified) → wait for the admin to activate the account. Jobs stay locked until activation.
+    The partner app also lets a rejected applicant in (allow_rejected) to read the reason and send new documents."""
     from rest_framework.exceptions import PermissionDenied
 
     from domains.technicians.models import TechnicianProfile
@@ -124,7 +125,7 @@ def require_partner_app_access(phone):
     profile = TechnicianProfile.objects.filter(user__phone_e164=phone).first()
     if not profile:
         raise PermissionDenied("This number is not registered as a NammaPros partner. Tap 'Request to join' first.")
-    if profile.verification_status == "REJECTED":
+    if profile.verification_status == "REJECTED" and not allow_rejected:
         raise PermissionDenied("Your application was not approved. Please contact NammaPros.")
     if profile.verification_status == "SUSPENDED":
         raise PermissionDenied("Your partner account is suspended. Please contact NammaPros.")
@@ -193,7 +194,7 @@ class PartnerFirebaseAuthView(APIView):
 
     def post(self, request):
         phone = firebase_phone(request.data.get("id_token"))
-        require_partner_app_access(phone)
+        require_partner_app_access(phone, allow_rejected=True)
         User = get_user_model()
         user = User.objects.get(phone_e164=phone)
         if not user.is_active:

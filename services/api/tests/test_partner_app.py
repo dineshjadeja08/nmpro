@@ -380,3 +380,29 @@ def test_partner_app_joins_and_signs_in_with_firebase_phone_auth(setup):
     assert not User.objects.filter(phone_e164="+919840099998").exists()
     assert APIClient().post("/api/v1/auth/firebase/partner/", {"id_token": ""}, format="json",
                             **headers).status_code == 400
+
+
+def test_rejected_applicant_reads_reason_and_resubmits_in_the_app(setup):
+    """The app lets a rejected applicant sign in, see why, send new documents and go back to review."""
+    headers = {"HTTP_X_NMPRO_CLIENT": "partner-app"}
+    join(APIClient(), setup, phone="9840011322")
+    profile = TechnicianProfile.objects.get(user__phone_e164="+919840011322")
+    reviewed = setup["admin"].post(f"/api/v1/technicians/admin/applications/{profile.id}/review/",
+                                   {"status": "REJECTED", "note": "Aadhaar photo is blurred"}, format="json")
+    assert reviewed.status_code == 200, reviewed.content
+    # The website (our own OTP) still refuses a rejected applicant; the app's Firebase sign-in lets them in.
+    assert otp(APIClient(), "+919840011322").status_code == 403
+    signin = APIClient().post("/api/v1/auth/firebase/partner/", {"id_token": "dev-token:+919840011322"},
+                              format="json", **headers)
+    assert signin.status_code == 200, signin.content
+    auth = {"HTTP_AUTHORIZATION": f"Bearer {signin.json()['access']}", **headers}
+    me = APIClient().get("/api/v1/technicians/me/", **auth).json()
+    assert me["verification_status"] == "REJECTED" and me["review_note"] == "Aadhaar photo is blurred"
+    assert APIClient().get("/api/v1/technicians/jobs/", **auth).status_code == 403
+    up = APIClient().post("/api/v1/technicians/documents/",
+                          {"kind": "AADHAAR_FRONT", "file": SimpleUploadedFile("a.jpg", JPEG, content_type="image/jpeg")},
+                          format="multipart", **auth)
+    assert up.status_code == 201, up.content
+    again = APIClient().post("/api/v1/technicians/submit/", {}, format="json", **auth)
+    assert again.status_code == 200 and again.json()["verification_status"] == "UNDER_REVIEW"
+    assert again.json()["review_note"] == ""
