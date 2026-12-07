@@ -222,7 +222,10 @@ export default function Portal() {
       .catch(() => {});
   }, [me, refresh]);
 
-  const detailMatch = path.match(/^\/(bookings|customers|technicians|work-orders)\/([^/]+)$/);
+  // Partner KYC is a dedicated route, not a technician profile ID.
+  const detailMatch = path === "/technicians/verification"
+    ? null
+    : path.match(/^\/(bookings|customers|technicians|work-orders)\/([^/]+)$/);
   const listPath = detailMatch ? `/${detailMatch[1]}` : path;
   const isServicesSection = path === "/services" || (path.startsWith("/services/") && path !== "/services/packages");
   const serviceRouteSegments = isServicesSection

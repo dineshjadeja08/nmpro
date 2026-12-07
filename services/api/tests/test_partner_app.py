@@ -406,3 +406,33 @@ def test_rejected_applicant_reads_reason_and_resubmits_in_the_app(setup):
     again = APIClient().post("/api/v1/technicians/submit/", {}, format="json", **auth)
     assert again.status_code == 200 and again.json()["verification_status"] == "UNDER_REVIEW"
     assert again.json()["review_note"] == ""
+
+
+def test_admin_can_verify_partner_and_queue_notification(setup):
+    created = join(APIClient(), setup, phone="9840011333")
+    assert created.status_code == 201, created.content
+    profile = TechnicianProfile.objects.get(user__phone_e164="+919840011333")
+    document = profile.documents.first()
+    skill = profile.skills.first()
+    assert setup["admin"].post(
+        f"/api/v1/technicians/admin/documents/{document.id}/review/",
+        {"status": "APPROVED"}, format="json",
+    ).status_code == 200
+    assert setup["admin"].post(
+        f"/api/v1/technicians/admin/skills/{skill.id}/verify/", {}, format="json",
+    ).status_code == 200
+    assert setup["admin"].post(
+        f"/api/v1/technicians/admin/applications/{profile.id}/zones/",
+        {"zone_id": str(setup["zone"].id)}, format="json",
+    ).status_code == 200
+
+    reviewed = setup["admin"].post(
+        f"/api/v1/technicians/admin/applications/{profile.id}/review/",
+        {"status": "VERIFIED"}, format="json",
+    )
+    assert reviewed.status_code == 200, reviewed.content
+    profile.refresh_from_db()
+    assert profile.verification_status == "VERIFIED"
+    notification = Notification.objects.get(recipient=profile.user, event="TECHNICIAN_VERIFIED")
+    Notification._meta.get_field("status").clean(notification.status, notification)
+    assert notification.status == "BLOCKED_CONFIGURATION"

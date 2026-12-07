@@ -10,7 +10,7 @@ class Notification(UUIDStampedModel):
     booking = models.ForeignKey("bookings.Booking", on_delete=models.PROTECT, null=True)
     channel = models.CharField(max_length=20)
     event = models.CharField(max_length=60)
-    status = models.CharField(max_length=20, default="PENDING")
+    status = models.CharField(max_length=32, default="PENDING")
     template_key = models.CharField(max_length=100, blank=True)
     payload = models.JSONField(default=dict)
     attempt_count = models.PositiveSmallIntegerField(default=0)
