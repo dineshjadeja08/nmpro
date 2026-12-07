@@ -194,6 +194,25 @@ if not 1 <= BOOKING_HOLD_MINUTES <= 30:
 PAYMENT_CHECKOUT_MINUTES = int(os.getenv("PAYMENT_CHECKOUT_MINUTES", "10"))
 if not 5 <= PAYMENT_CHECKOUT_MINUTES <= 30:
     raise ImproperlyConfigured("PAYMENT_CHECKOUT_MINUTES must be between 5 and 30")
+# Customer Cancellation & Refund Policy. Windows are hours before the appointment start. Every fee is in
+# paise and defaults to 0: a fee is charged only if it was disclosed at booking, and each booking keeps a
+# snapshot of the amounts shown to the customer when it was placed.
+CANCELLATION_FREE_HOURS = int(os.getenv("CANCELLATION_FREE_HOURS", "8"))
+CANCELLATION_LATE_HOURS = int(os.getenv("CANCELLATION_LATE_HOURS", "3"))
+if not 0 <= CANCELLATION_LATE_HOURS <= CANCELLATION_FREE_HOURS <= 72:
+    raise ImproperlyConfigured("Cancellation windows must satisfy 0 <= late hours <= free hours <= 72")
+CANCELLATION_REVIEW_FEE_PAISE = int(os.getenv("CANCELLATION_REVIEW_FEE_PAISE", "0"))  # 3-8 hours before
+CANCELLATION_LATE_FEE_PAISE = int(os.getenv("CANCELLATION_LATE_FEE_PAISE", "0"))  # under 3 hours before
+CANCELLATION_VISIT_FEE_PAISE = int(os.getenv("CANCELLATION_VISIT_FEE_PAISE", "0"))  # technician en route/arrived
+RESCHEDULE_LATE_FEE_PAISE = int(os.getenv("RESCHEDULE_LATE_FEE_PAISE", "0"))  # late or repeat reschedule
+FREE_RESCHEDULES = int(os.getenv("FREE_RESCHEDULES", "1"))
+CUSTOMER_MAX_ONLINE_RESCHEDULES = int(os.getenv("CUSTOMER_MAX_ONLINE_RESCHEDULES", "2"))
+if min(CANCELLATION_REVIEW_FEE_PAISE, CANCELLATION_LATE_FEE_PAISE, CANCELLATION_VISIT_FEE_PAISE,
+       RESCHEDULE_LATE_FEE_PAISE, FREE_RESCHEDULES, CUSTOMER_MAX_ONLINE_RESCHEDULES) < 0:
+    raise ImproperlyConfigured("Cancellation fees and reschedule counts cannot be negative")
+REFUND_INITIATION_BUSINESS_DAYS = int(os.getenv("REFUND_INITIATION_BUSINESS_DAYS", "7"))
+CANCELLATION_POLICY_VERSION = os.getenv("CANCELLATION_POLICY_VERSION", "2026-12")
+CANCELLATION_POLICY_URL = os.getenv("CANCELLATION_POLICY_URL", "https://nammapros.com/cancellation-refund-policy")
 RAZORPAY_KEY_ID = os.getenv("RAZORPAY_KEY_ID", "")
 RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET", "")
 RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET", "")

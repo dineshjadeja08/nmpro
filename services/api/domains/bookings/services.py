@@ -16,6 +16,7 @@ from domains.catalog.models import PricingRule, ServicePackage
 from domains.locations.models import Address, Zone
 from domains.notifications.models import OutboxEvent
 
+from . import cancellation_policy as policy
 from .models import (
     AppointmentSlot,
     Booking,
@@ -337,7 +338,8 @@ def serialize_quote(quote):
             "pricing_policy_id": str(quote.pricing_rule_id), "pricing_version": quote.pricing_version,
             "payment_policy": quote.pricing_rule.payment_policy,
             "advance_type": quote.pricing_rule.advance_type,
-            "advance_percentage": quote.pricing_rule.advance_percentage}
+            "advance_percentage": quote.pricing_rule.advance_percentage,
+            "cancellation_terms": policy.current_terms()}
 
 
 def serialize_booking(booking):
@@ -347,12 +349,10 @@ def serialize_booking(booking):
     assignment = getattr(booking, "technician_assignment", None)
     review = getattr(booking, "review", None)
     now = timezone.now()
-    can_cancel = bool(snapshot.cancellation_cutoff_minutes is not None and booking.status in ("REQUESTED", "CONFIRMED_UNPAID")
-                      and booking.payment_status == "UNPAID" and
-                      booking.slot.start_at > now + timedelta(minutes=snapshot.cancellation_cutoff_minutes))
-    can_reschedule = bool(snapshot.reschedule_cutoff_minutes is not None and booking.status in ("REQUESTED", "CONFIRMED_UNPAID")
-                          and booking.payment_status == "UNPAID" and
-                          booking.slot.start_at > now + timedelta(minutes=snapshot.reschedule_cutoff_minutes))
+    cancellation = policy.evaluate_cancellation(booking, now)
+    reschedule = policy.evaluate_reschedule(booking, now)
+    can_cancel = cancellation["allowed"]
+    can_reschedule = reschedule["allowed"]
     work_started = (
         booking.status in ("IN_PROGRESS", "COMPLETED", "CLOSED", "CANCELLED", "EXPIRED")
         or bool(assignment and assignment.status in ("IN_PROGRESS", "SERVICE_COMPLETED"))
@@ -409,6 +409,12 @@ def serialize_booking(booking):
                 "quantity": 1,
             }],
             "can_cancel": can_cancel, "can_reschedule": can_reschedule,
+            "cancellation": cancellation, "reschedule": reschedule,
+            "cancellation_terms": policy.booking_terms(booking),
+            "refunds": [{"amount_paise": r.amount_paise, "status": r.status,
+                         "provider_refund_id": r.provider_refund_id,
+                         "initiate_by": policy.refund_initiate_by(r)}
+                        for r in booking.refund_set.order_by("created_at")],
             "address": {"label": booking.address.label, "line_1": booking.address.line_1,
                         "locality": booking.address.locality, "city": booking.address.city,
                         "postal_code": booking.address.postal_code},
@@ -539,7 +545,8 @@ def confirm_booking(user, hold_id, quote_id, key, accepted_total, problem_descri
                                          remaining_balance_paise=quote.remaining_balance_paise,
                                          payment_policy=effective_policy,
                                          cancellation_cutoff_minutes=rule.cancellation_cutoff_minutes,
-                                         reschedule_cutoff_minutes=rule.reschedule_cutoff_minutes)
+                                         reschedule_cutoff_minutes=rule.reschedule_cutoff_minutes,
+                                         cancellation_terms=policy.current_terms())
     BookingStatusEvent.objects.create(booking=booking, from_status="DRAFT", to_status=booking.status, actor=user)
     record_redemption(user, booking, offer)
     BookingIdempotencyRecord.objects.create(user=user, key=key, request_hash=body_hash, booking=booking)
@@ -572,7 +579,8 @@ def confirm_booking(user, hold_id, quote_id, key, accepted_total, problem_descri
 
 
 @transaction.atomic
-def cancel_booking(user, booking_id, expected_version, reason, actor=None):
+def cancel_booking(user, booking_id, expected_version, reason, actor=None, accepted_fee_paise=None):
+    """Customer cancellation under the Customer Cancellation & Refund Policy."""
     from domains.operations.models import DispatchAttempt
     from domains.technicians.models import JobAssignment, JobOffer, JobStatusEvent
     from domains.technicians.services import notify
@@ -580,18 +588,24 @@ def cancel_booking(user, booking_id, expected_version, reason, actor=None):
     if not booking_ref:
         raise ValidationError("Booking not found.")
     AppointmentSlot.objects.select_for_update().get(id=booking_ref["slot_id"])
-    booking = Booking.objects.select_for_update(of=("self",)).select_related("price_snapshot").get(id=booking_id, user=user)
-    if booking.version != expected_version or booking.status != "CONFIRMED_UNPAID":
+    booking = Booking.objects.select_for_update(of=("self",)).select_related("price_snapshot", "slot").get(
+        id=booking_id, user=user)
+    if booking.version != expected_version:
         raise Conflict("Booking state changed. Refresh its details.")
+    decision = policy.evaluate_cancellation(booking)
+    if not decision["allowed"]:
+        raise Conflict(decision["message"])
+    if accepted_fee_paise is not None and decision["fee_paise"] > accepted_fee_paise:
+        raise Conflict("The cancellation charge changed. Review the updated terms before cancelling.")
     require_transition(booking.status, "CANCELLED")
-    cutoff = booking.price_snapshot.cancellation_cutoff_minutes
-    if cutoff is None or booking.payment_status != "UNPAID":
-        raise Conflict("Online cancellation is not configured for this booking.")
-    if booking.slot.start_at <= timezone.now() + timedelta(minutes=cutoff):
-        raise Conflict("The cancellation window has closed.")
+    old_status = booking.status
     booking.status = "CANCELLED"
     booking.version += 1
-    booking.save(update_fields=["status", "version", "updated_at"])
+    refunds = []
+    if decision["refund_paise"]:
+        refunds = policy.request_policy_refunds(booking, decision["refund_paise"], user,
+                                                "CUSTOMER_CANCELLED_" + decision["tier"])
+    booking.save(update_fields=["status", "payment_status", "version", "updated_at"])
     JobOffer.objects.filter(booking=booking, status="OFFERED").update(status="WITHDRAWN")
     DispatchAttempt.objects.filter(booking=booking, status="OFFERED").update(status="WITHDRAWN")
     assignment = JobAssignment.objects.select_for_update().filter(booking=booking).first()
@@ -602,13 +616,51 @@ def cancel_booking(user, booking_id, expected_version, reason, actor=None):
         JobStatusEvent.objects.create(assignment=assignment, from_status=old_job_status,
                                       to_status="CANCELLED", actor=actor or user)
         notify(assignment.technician.user, "BOOKING_CANCELLED", booking)
-    BookingStatusEvent.objects.create(booking=booking, from_status="CONFIRMED_UNPAID",
-                                       to_status="CANCELLED", actor=actor or user, reason=reason)
+    note = f"Customer cancelled ({decision['tier']}, charge {decision['fee_paise']} paise)"
+    if reason:
+        note = f"{note}: {reason}"
+    BookingStatusEvent.objects.create(booking=booking, from_status=old_status,
+                                       to_status="CANCELLED", actor=actor or user, reason=note[:240])
     OutboxEvent.objects.create(event_type="BOOKING_CANCELLED", aggregate_id=booking.id,
                                payload={"booking_id": str(booking.id)})
     AuditLog.objects.create(actor=actor or user, action="BOOKING_CANCELLED", resource_type="Booking",
-                            resource_id=str(booking.id))
+                            resource_id=str(booking.id), metadata={
+                                "tier": decision["tier"], "fee_paise": decision["fee_paise"],
+                                "refund_paise": decision["refund_paise"],
+                                "requires_review": decision["requires_review"],
+                                "policy_version": policy.booking_terms(booking)["version"],
+                                "refund_ids": [str(r.id) for r in refunds]})
+    booking.cancellation_decision = decision
     return booking
+
+
+@transaction.atomic
+def cancel_booking_by_provider(actor, booking, note):
+    """Namma Pros or the technician cancelled and no alternative appointment was accepted: the customer is
+    charged nothing and every captured online payment is refunded in full."""
+    from domains.operations.models import DispatchAttempt
+    from domains.technicians.models import JobAssignment, JobOffer, JobStatusEvent
+    if booking.status in ("CANCELLED", "EXPIRED", "CLOSED", "COMPLETED"):
+        raise Conflict("Booking cannot be cancelled.")
+    old = booking.status
+    booking.status = "CANCELLED"
+    booking.version += 1
+    refund_due = policy.amount_paid_online(booking)
+    refunds = policy.request_policy_refunds(booking, refund_due, actor, "PROVIDER_CANCELLED") if refund_due else []
+    booking.save(update_fields=["status", "payment_status", "version", "updated_at"])
+    JobOffer.objects.filter(booking=booking, status="OFFERED").update(status="WITHDRAWN")
+    DispatchAttempt.objects.filter(booking=booking, status="OFFERED").update(status="WITHDRAWN")
+    assignment = JobAssignment.objects.select_for_update().filter(booking=booking).first()
+    if assignment and assignment.status != "SERVICE_COMPLETED":
+        prev = assignment.status
+        assignment.status = "CANCELLED"
+        assignment.save(update_fields=["status", "updated_at"])
+        JobStatusEvent.objects.create(assignment=assignment, from_status=prev, to_status="CANCELLED", actor=actor)
+    BookingStatusEvent.objects.create(booking=booking, from_status=old, to_status="CANCELLED", actor=actor,
+                                      reason=(note or "Cancelled by Namma Pros")[:240])
+    OutboxEvent.objects.create(event_type="BOOKING_CANCELLED", aggregate_id=booking.id,
+                               payload={"booking_id": str(booking.id)})
+    return booking, refunds
 
 
 @transaction.atomic
@@ -622,18 +674,16 @@ def reschedule_booking(user, booking_id, new_hold_id, expected_version, actor=No
     for slot_id in sorted([booking_ref["slot_id"], hold_ref["slot_id"]]):
         AppointmentSlot.objects.select_for_update().get(id=slot_id)
     booking = Booking.objects.select_for_update(of=("self",)).select_related("price_snapshot", "slot").get(id=booking_id, user=user)
-    if booking.technician_offers.filter(status="OFFERED").exists() or hasattr(booking, "technician_assignment"):
-        raise Conflict("Contact support to reschedule a job already offered to a technician.")
     hold = SlotHold.objects.select_for_update().select_related("slot__package", "address").get(id=new_hold_id, user=user)
     _live_hold(hold, user)
-    if booking.version != expected_version or booking.status != "CONFIRMED_UNPAID":
+    if booking.version != expected_version:
         raise Conflict("Booking state changed. Refresh its details.")
-    require_transition(booking.status, "CONFIRMED_UNPAID")
-    cutoff = booking.price_snapshot.reschedule_cutoff_minutes
-    if cutoff is None or booking.payment_status != "UNPAID":
-        raise Conflict("Online rescheduling is not configured for this booking.")
-    if booking.slot.start_at <= timezone.now() + timedelta(minutes=cutoff):
-        raise Conflict("The rescheduling window has closed.")
+    decision = policy.evaluate_reschedule(booking)
+    # Support staff may move a booking past the customer's online limit, and settle any disclosed charge.
+    staff_override = actor is not None and actor != user and decision["reason"] in ("LIMIT_REACHED", "FEE_APPLIES")
+    if not decision["allowed"] and not staff_override:
+        raise Conflict(decision["message"])
+    require_transition(booking.status, booking.status)
     zone = serviceable(hold.slot.package, hold.address)
     if (not zone or zone.id != hold.slot.zone_id or hold.slot.package_id != booking.package_id
             or hold.address_id != booking.address_id or zone.id != booking.slot.zone_id
@@ -656,9 +706,9 @@ def reschedule_booking(user, booking_id, new_hold_id, expected_version, actor=No
     booking.save(update_fields=["slot", "address", "version", "updated_at"])
     hold.status = "CONSUMED"
     hold.save(update_fields=["status", "updated_at"])
-    BookingStatusEvent.objects.create(booking=booking, from_status="CONFIRMED_UNPAID",
-                                       to_status="CONFIRMED_UNPAID", actor=actor or user,
-                                       reason=f"Rescheduled from {old_slot.start_at.isoformat()}")
+    BookingStatusEvent.objects.create(booking=booking, from_status=booking.status,
+                                       to_status=booking.status, actor=actor or user,
+                                       reason=f"{policy.RESCHEDULE_REASON_PREFIX}{old_slot.start_at.isoformat()}")
     OutboxEvent.objects.create(event_type="BOOKING_RESCHEDULED", aggregate_id=booking.id,
                                payload={"booking_id": str(booking.id)})
     AuditLog.objects.create(actor=actor or user, action="BOOKING_RESCHEDULED", resource_type="Booking",

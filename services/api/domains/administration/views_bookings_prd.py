@@ -20,13 +20,11 @@ from domains.bookings.models import (
     BookingStatusEvent,
     ScheduleClosure,
 )
-from domains.bookings.services import Conflict, calculate_price, cancel_booking
+from domains.bookings.services import Conflict, calculate_price, cancel_booking, cancel_booking_by_provider
 from domains.catalog.models import PricingRule, ServicePackage
 from domains.locations.models import Address, Zone
-from domains.operations.models import DispatchAttempt
 from domains.operations.views import booking_data, paged
-from domains.payments.models import Payment
-from domains.technicians.models import JobAssignment, JobOffer, JobStatusEvent, TechnicianDocument
+from domains.technicians.models import JobStatusEvent, TechnicianDocument
 
 from .rbac import require
 from .services import audit
@@ -381,23 +379,23 @@ class AdminBookingActionView(APIView):
             return Response({"id": str(booking.id), "status": booking.status, "version": booking.version})
 
         if action == "cancel":
-            if booking.status in ("CANCELLED", "EXPIRED", "CLOSED", "COMPLETED"):
-                raise Conflict("Booking cannot be cancelled.")
-            old = booking.status
-            booking.status = "CANCELLED"
-            booking.version += 1
-            booking.save(update_fields=["status", "version", "updated_at"])
-            JobOffer.objects.filter(booking=booking, status="OFFERED").update(status="WITHDRAWN")
-            DispatchAttempt.objects.filter(booking=booking, status="OFFERED").update(status="WITHDRAWN")
-            if hasattr(booking, "technician_assignment") and booking.technician_assignment.status != "SERVICE_COMPLETED":
-                a = booking.technician_assignment
-                prev = a.status
-                a.status = "CANCELLED"
-                a.save(update_fields=["status", "updated_at"])
-                JobStatusEvent.objects.create(assignment=a, from_status=prev, to_status="CANCELLED", actor=request.user)
-            BookingStatusEvent.objects.create(booking=booking, from_status=old, to_status="CANCELLED", actor=request.user, reason=note)
-            audit(request.user, "ADMIN_BOOKING_CANCELLED", "Booking", booking.id, {"reason": note}, request=request)
-            return Response({"id": str(booking.id), "status": booking.status, "version": booking.version})
+            # Cancellation & Refund Policy: a cancellation by Namma Pros or the technician refunds every
+            # captured online payment in full; one made on the customer's behalf follows the customer rules.
+            cancelled_by = serializers.ChoiceField(choices=["NAMMA_PROS", "CUSTOMER"], required=False).run_validation(
+                request.data.get("cancelled_by") or "NAMMA_PROS")
+            if cancelled_by == "CUSTOMER":
+                booking = cancel_booking(booking.user, booking.id, booking.version, note, actor=request.user)
+                decision = booking.cancellation_decision
+            else:
+                booking, refunds = cancel_booking_by_provider(request.user, booking, note)
+                decision = {"tier": "PROVIDER_CANCELLED", "fee_paise": 0,
+                            "refund_paise": sum(r.amount_paise for r in refunds)}
+            audit(request.user, "ADMIN_BOOKING_CANCELLED", "Booking", booking.id,
+                  {"reason": note, "cancelled_by": cancelled_by, "tier": decision["tier"],
+                   "fee_paise": decision["fee_paise"], "refund_paise": decision["refund_paise"]}, request=request)
+            return Response({"id": str(booking.id), "status": booking.status, "version": booking.version,
+                             "cancelled_by": cancelled_by, "fee_paise": decision["fee_paise"],
+                             "refund_paise": decision["refund_paise"]})
 
         if action == "record-balance":
             amount_paise = serializers.IntegerField(min_value=1).run_validation(request.data.get("amount_paise"))
