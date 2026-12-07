@@ -84,6 +84,8 @@ def test_accepting_a_lead_charges_the_wallet(area, wallet_on, django_capture_on_
     assert wallet.balance_paise == 85000
     tx = WalletTransaction.objects.get(wallet=wallet, kind="LEAD")
     assert tx.amount_paise == -15000 and tx.assignment.booking == job and tx.balance_after_paise == 85000
+    shown = a.client.get("/api/v1/technicians/wallet/").json()["transactions"][0]
+    assert shown["kind"] == "LEAD" and shown["job"]["booking_reference"] == "NP-W-1" and shown["job"]["service"]
 
 
 def test_low_balance_cannot_accept_and_nothing_is_assigned(area, wallet_on, django_capture_on_commit_callbacks):  # noqa: F811
@@ -395,3 +397,14 @@ def test_partner_gets_a_push_when_verified_and_when_activated(setup, settings, d
     titles = [call.kwargs["json"][0]["title"] for call in post.call_args_list]
     assert titles == ["Documents verified", "Your account is active"]
     assert post.call_args_list[0].kwargs["json"][0]["channelId"] == "updates"
+
+
+def test_join_options_tell_the_app_whether_the_wallet_is_on(db, settings):
+    from rest_framework.test import APIClient
+
+    settings.PARTNER_WALLET_ENABLED = False
+    assert APIClient().get("/api/v1/technicians/join-options/").json()["wallet"]["enabled"] is False
+    settings.PARTNER_WALLET_ENABLED = True
+    settings.WALLET_LEAD_CHARGE_PAISE = 15000
+    wallet = APIClient().get("/api/v1/technicians/join-options/").json()["wallet"]
+    assert wallet["enabled"] is True and wallet["lead_charge_paise"] == 15000

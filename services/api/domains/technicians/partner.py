@@ -56,6 +56,10 @@ class JoinOptionsView(APIView):
         return Response({
             "skills": skills,
             "zones": [{"id": str(z.id), "name": z.name, "city": z.city.name, "postal_code": z.postal_code} for z in zones],
+            # The partner app shows the wallet (balance, recharge, ₹ per lead) only while this is on.
+            "wallet": {"enabled": settings.PARTNER_WALLET_ENABLED, "recharge_paise": settings.WALLET_RECHARGE_PAISE,
+                       "lead_charge_paise": settings.WALLET_LEAD_CHARGE_PAISE,
+                       "joining_fee_paise": settings.WALLET_JOINING_FEE_PAISE},
         })
 
 

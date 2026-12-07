@@ -188,12 +188,20 @@ def adjust(profile, staff_user, amount_paise, kind, note):
 
 def wallet_data(profile, limit=50):
     wallet = wallet_for(profile)
-    rows = wallet.transactions.order_by("-created_at")[:limit]
+    rows = wallet.transactions.select_related("assignment__booking__service").order_by("-created_at")[:limit]
     return {"balance_paise": wallet.balance_paise, "lead_charge_paise": settings.WALLET_LEAD_CHARGE_PAISE,
             "low_balance_paise": settings.WALLET_LOW_BALANCE_PAISE, "recharge_paise": settings.WALLET_RECHARGE_PAISE,
             "transactions": [{"id": str(t.id), "kind": t.kind, "amount_paise": t.amount_paise,
                               "balance_after_paise": t.balance_after_paise, "created_at": t.created_at,
-                              "note": t.note} for t in rows]}
+                              "note": t.note, "job": _job_ref(t)} for t in rows]}
+
+
+def _job_ref(tx):
+    """The job a lead charge (or its refund) belongs to, so the partner can see what each deduction was for."""
+    a = tx.assignment
+    if a is None:
+        return None
+    return {"id": str(a.id), "booking_reference": a.booking.reference, "service": a.booking.service.name}
 
 
 # ---- API views ----
