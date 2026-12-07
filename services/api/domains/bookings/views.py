@@ -3,7 +3,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -153,9 +153,21 @@ class BookingDetailView(APIView):
         return Response(serialize_booking(booking))
 
 
+class CancellationPolicyView(APIView):
+    """Public: the cancellation and refund terms shown before booking."""
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        from .cancellation_policy import current_terms
+        return Response(current_terms())
+
+
 class CancelInput(serializers.Serializer):
     expected_version = serializers.IntegerField(min_value=1)
     reason = serializers.CharField(max_length=240, allow_blank=True, required=False)
+    # The charge the customer saw on the confirm screen; a higher charge is refused rather than applied.
+    accepted_fee_paise = serializers.IntegerField(min_value=0, required=False)
 
 
 class CancelView(APIView):
@@ -165,8 +177,13 @@ class CancelView(APIView):
         data = CancelInput(data=request.data)
         data.is_valid(raise_exception=True)
         booking = cancel_booking(request.user, booking_id, data.validated_data["expected_version"],
-                                 data.validated_data.get("reason", ""))
-        return Response({"id": str(booking.id), "status": booking.status, "version": booking.version})
+                                 data.validated_data.get("reason", ""),
+                                 accepted_fee_paise=data.validated_data.get("accepted_fee_paise"))
+        decision = booking.cancellation_decision
+        return Response({"id": str(booking.id), "status": booking.status, "version": booking.version,
+                         "payment_status": booking.payment_status, "tier": decision["tier"],
+                         "fee_paise": decision["fee_paise"], "refund_paise": decision["refund_paise"],
+                         "message": decision["message"]})
 
 
 class RescheduleInput(serializers.Serializer):
