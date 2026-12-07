@@ -79,6 +79,29 @@ def test_new_booking_goes_to_every_eligible_technician_in_the_area(area, django_
     assert offered(job) == {a.user.phone_e164, b.user.phone_e164}
 
 
+def test_online_partner_without_schedule_receives_offer(area, django_capture_on_commit_callbacks):
+    partner = tech(area, "+919840070006")
+    partner.weekly_availability.all().delete()
+    with django_capture_on_commit_callbacks(execute=True):
+        job = booking(area, 10, "NP-B-NO-SCHEDULE")
+    assert offered(job) == {partner.user.phone_e164}
+
+
+def test_manual_assignment_works_without_dispatch_rule(area):
+    from domains.administration.models import StaffRole
+    from domains.operations.models import DispatchRule
+    from domains.operations.services import assign_job, ranked_candidates
+
+    partner = tech(area, "+919840070007")
+    admin = User.objects.create_user(username="+919840070008", phone_e164="+919840070008")
+    StaffRole.objects.create(user=admin, role="SUPER_ADMIN", assigned_by=admin)
+    assert not DispatchRule.objects.filter(is_active=True).exists()
+    job = booking(area, 10, "NP-B-MANUAL")
+    assert [candidate["id"] for candidate in ranked_candidates(job)] == [str(partner.id)]
+    assignment = assign_job(admin, job.id, partner.id, job.version)
+    assert assignment.technician_id == partner.id
+
+
 def test_first_to_accept_gets_it_and_it_disappears_for_others(area, django_capture_on_commit_callbacks):
     a, b = tech(area, "+919840070011"), tech(area, "+919840070012")
     with django_capture_on_commit_callbacks(execute=True):

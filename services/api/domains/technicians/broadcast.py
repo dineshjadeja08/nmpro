@@ -114,7 +114,7 @@ def broadcast(booking_id) -> int:
         return 0
     now = timezone.now()
     with transaction.atomic():
-        booking = (Booking.objects.select_for_update().select_related("slot__zone", "package")
+        booking = (Booking.objects.select_related("slot__zone", "package").select_for_update(of=("self",))
                    .filter(id=booking_id).first())
         if (not booking or booking.status not in OPEN_BOOKING_STATUSES
                 or JobAssignment.objects.filter(booking=booking).exists()):

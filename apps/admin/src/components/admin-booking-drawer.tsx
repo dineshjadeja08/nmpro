@@ -69,7 +69,6 @@ export function AdminBookingDrawer({
   const [balanceNote, setBalanceNote] = useState("");
   const [closureNote, setClosureNote] = useState("");
   const [candidates, setCandidates] = useState<CandidateTech[]>([]);
-  const [technicians, setTechnicians] = useState<CandidateTech[]>([]);
   const [activities, setActivities] = useState<ActivityItem[]>([]);
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
 
@@ -92,12 +91,6 @@ export function AdminBookingDrawer({
       setCandidates(c.candidates ?? []);
     } catch {
       setCandidates([]);
-    }
-    try {
-      const t = await api<{ results?: CandidateTech[] }>("/admin/technicians/");
-      setTechnicians(t.results ?? []);
-    } catch {
-      setTechnicians([]);
     }
   }, [booking.id]);
 
@@ -171,7 +164,7 @@ export function AdminBookingDrawer({
       : null;
   const canConfirmRequest = ["REQUESTED", "AWAITING_PAYMENT", "PENDING_PAYMENT", "PAYMENT_FAILED", "CONFIRMED_UNPAID"].includes(status);
   const isFinal = ["CANCELLED", "EXPIRED", "CLOSED"].includes(status);
-  const rosterToDisplay = candidates.length > 0 ? candidates : technicians;
+  const rosterToDisplay = candidates;
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-xs transition-opacity">
@@ -363,7 +356,7 @@ export function AdminBookingDrawer({
                   <p className="text-xs text-slate-500 mb-3">
                     {candidates.length > 0
                       ? `${candidates.length} eligible technician(s) matched by skill, service area, availability & buffer.`
-                      : "Select a verified partner to assign this job."}
+                      : "No eligible partner yet. Check their approved service area, verified skill, paid membership, Online status, and working hours."}
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <select

@@ -150,7 +150,9 @@ def _available(profile, booking):
     end_minute = local_end.hour * 60 + local_end.minute
     if local_start.date() != local_end.date():
         return False
-    if not TechnicianAvailability.objects.filter(technician=profile, weekday=local_start.weekday(),
+    windows = TechnicianAvailability.objects.filter(technician=profile)
+    # Until a partner sets working hours, their Online switch controls availability.
+    if windows.exists() and not windows.filter(weekday=local_start.weekday(),
         start_minute__lte=start_minute, end_minute__gte=end_minute).exists():
         return False
     if TechnicianTimeOff.objects.filter(technician=profile, start_at__lt=slot.end_at,
@@ -181,7 +183,7 @@ def create_offer(actor, booking_id, profile_id, expires_at):
             or TechnicianAdminGrant.objects.filter(user=actor, role="TECH_ADMIN").exists()
             or OperationsGrant.objects.filter(user=actor, role__in=["DISPATCH_OPERATOR", "OPERATIONS_MANAGER", "SUPER_ADMIN"]).exists()):
         raise PermissionDenied("Dispatch access is required.")
-    booking = Booking.objects.select_for_update().select_related("package", "slot").get(id=booking_id)
+    booking = Booking.objects.select_related("package", "slot").select_for_update(of=("self",)).get(id=booking_id)
     profile = TechnicianProfile.objects.select_for_update().get(id=profile_id)
     if expires_at <= timezone.now() or expires_at >= booking.slot.start_at or not eligible(profile, booking):
         raise JobConflict("Technician is not eligible for this appointment.")
@@ -204,7 +206,7 @@ def accept_offer(user, offer_id):
     ref = JobOffer.objects.filter(id=offer_id, technician=profile).values("booking_id").first()
     if not ref:
         raise PermissionDenied("Offer not found.")
-    booking = Booking.objects.select_for_update().select_related("package", "slot").get(id=ref["booking_id"])
+    booking = Booking.objects.select_related("package", "slot").select_for_update(of=("self",)).get(id=ref["booking_id"])
     profile = TechnicianProfile.objects.select_for_update().get(id=profile.id)
     offer = JobOffer.objects.select_for_update().get(id=offer_id, technician=profile)
     if offer.status != "OFFERED" or offer.expires_at <= timezone.now() or not eligible(profile, booking):

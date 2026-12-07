@@ -41,9 +41,8 @@ def active_rule():
 
 
 def ranked_candidates(booking, rule=None):
-    rule = rule or active_rule()
-    if not rule:
-        return []
+    # Manual dispatch and the admin picker work even without a legacy dispatch rule.
+    rule = rule or active_rule() or DispatchRule(name="Default dispatch")
     start = booking.slot.start_at - timedelta(minutes=rule.travel_buffer_minutes)
     end = booking.slot.end_at + timedelta(minutes=rule.travel_buffer_minutes)
     profiles = TechnicianProfile.objects.filter(verification_status="VERIFIED", is_active=True,
@@ -83,12 +82,11 @@ def ranked_candidates(booking, rule=None):
 @transaction.atomic
 def offer_job(actor, booking_id, technician_id, expected_version, mode="MANUAL"):
     require_role(actor, "DISPATCH_OPERATOR", "OPERATIONS_MANAGER")
-    booking = get_object_or_404(Booking.objects.select_for_update().select_related("slot", "package"), id=booking_id)
+    booking = get_object_or_404(Booking.objects.select_related("slot", "package").select_for_update(of=("self",)), id=booking_id)
     if booking.version != expected_version:
         raise JobConflict("Booking changed. Refresh before dispatching.")
     rule = active_rule()
-    if not rule:
-        raise JobConflict("An active dispatch rule is required.")
+    rule = rule or DispatchRule(name="Default dispatch")
     if not any(c["id"] == str(technician_id) for c in ranked_candidates(booking, rule)):
         raise JobConflict("Technician is no longer eligible.")
     attempts = DispatchAttempt.objects.filter(booking=booking).count()
@@ -106,7 +104,7 @@ def offer_job(actor, booking_id, technician_id, expected_version, mode="MANUAL")
 @transaction.atomic
 def assign_job(actor, booking_id, technician_id, expected_version, reason="", reassign=False):
     require_role(actor, "DISPATCH_OPERATOR", "OPERATIONS_MANAGER")
-    booking = get_object_or_404(Booking.objects.select_for_update().select_related("slot", "package"), id=booking_id)
+    booking = get_object_or_404(Booking.objects.select_related("slot", "package").select_for_update(of=("self",)), id=booking_id)
     if booking.version != expected_version:
         raise JobConflict("Booking changed. Refresh before assignment.")
     profile = get_object_or_404(TechnicianProfile.objects.select_for_update(), id=technician_id)
@@ -122,7 +120,7 @@ def assign_job(actor, booking_id, technician_id, expected_version, reason="", re
     if not eligible(profile, booking):
         raise JobConflict("Technician is no longer eligible.")
     rule = active_rule()
-    if not rule or not any(c["id"] == str(profile.id) for c in ranked_candidates(booking, rule)):
+    if not any(c["id"] == str(profile.id) for c in ranked_candidates(booking, rule)):
         raise JobConflict("Dispatch rule or travel buffer eligibility failed.")
     offer = JobOffer.objects.filter(booking=booking, technician=profile).first()
     if offer and offer.status not in ("OFFERED", "ACCEPTED"):
