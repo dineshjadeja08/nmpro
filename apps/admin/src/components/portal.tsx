@@ -577,8 +577,8 @@ export default function Portal() {
           {/* Header (hidden when inside full-bleed PurpleSquad workspaces that render their own headers) */}
           {detailMatch?.[1] !== "technicians" && path !== "/leads/create" && !/^\/leads\/[^/]+$/.test(path) && !isServicesSection && (
             <AdminPageHeader
-              title={config?.title ?? (path === "/dashboard" ? "Dashboard" : title(path.replace(/^\//, "").replace(/\//g, " · ")))}
-              description="Real-time operational metrics, assignments, and records from NammaPros API"
+              title={path === "/technicians/verification" ? "Partner KYC" : config?.title ?? (path === "/dashboard" ? "Dashboard" : title(path.replace(/^\//, "").replace(/\//g, " · ")))}
+              description={path === "/technicians/verification" ? "Review documents, skills and service areas before approving a partner." : "Real-time operational metrics, assignments, and records from NammaPros API"}
               action={
                 <div className="flex items-center gap-2">
                   {config?.fields && can("MANAGE_SERVICES") && (
