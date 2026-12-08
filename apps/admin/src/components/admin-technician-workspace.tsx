@@ -823,12 +823,19 @@ export function AdminTechnicianWorkspace({ technicianId, canEdit }: { technician
                   <h2 id="app-login-heading" className="text-sm font-bold text-slate-900">Partner app login</h2>
                   <p className="mt-1 max-w-xl text-xs text-slate-600">
                     {data.background_verification_status !== "VERIFIED" || !data.is_active
-                      ? "Approve the KYC and activate this technician first. Then switch on app login so they can sign in with OTP on "
-                      : data.app_login_enabled
-                        ? "This technician can sign in to the partner app with OTP on "
-                        : "KYC is approved. Switch on app login to let this technician sign in with OTP on "}
+                      ? "Approve the partner in Partner KYC first. Then switch on app login for "
+                      : !data.joining_fee?.membership_active
+                        ? "The joining fee must be paid or waived before app login can be enabled for "
+                        : data.app_login_enabled
+                          ? "This partner can sign in to the app with OTP on "
+                          : "KYC and joining fee are complete. Switch on app login for "}
                     <strong>{data.phone}</strong>.
                   </p>
+                  {(data.background_verification_status !== "VERIFIED" || !data.is_active) && (
+                    <a href="/technicians/verification" className="mt-2 inline-block text-xs font-bold text-teal-700 underline underline-offset-2 hover:text-teal-900">
+                      Open Partner KYC to finish approval
+                    </a>
+                  )}
                   <p className="mt-2 text-xs text-slate-700">
                     <strong>Joining fee:</strong>{" "}
                     {data.joining_fee

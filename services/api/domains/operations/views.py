@@ -234,6 +234,8 @@ class OperationsBookingSlotsView(APIView):
     def get(self, request, booking_id):
         require_role(request.user, "SUPPORT_AGENT", "OPERATIONS_MANAGER")
         booking = get_object_or_404(Booking.objects.select_related("package__service__category", "address"), id=booking_id)
+        if not booking.package_id or not booking.address_id:
+            raise serializers.ValidationError("This booking has no package or address for slot rescheduling.")
         now = timezone.now()
         return Response({"slots": available_slots(booking.package, booking.address, now, now + timedelta(days=14))})
 
@@ -280,12 +282,12 @@ class OperationsBookingActionView(APIView):
             slot_id = serializers.UUIDField().run_validation(request.data.get("slot_id"))
             with transaction.atomic():
                 booking = get_object_or_404(Booking.objects.select_related("user", "package", "address", "slot"), id=booking_id)
-                if not booking.slot_id or booking.status != "CONFIRMED_UNPAID":
-                    raise serializers.ValidationError("Only active unpaid bookings can be rescheduled here.")
+                if not booking.slot_id or not booking.package_id or not booking.address_id or booking.status not in ("CONFIRMED_UNPAID", "CONFIRMED"):
+                    raise serializers.ValidationError("Only confirmed bookings with an appointment can be rescheduled here.")
                 for sid in sorted([booking.slot_id, slot_id]):
                     get_object_or_404(AppointmentSlot.objects.select_for_update(), id=sid)
                 hold = create_hold(booking.user, booking.package, booking.address, slot_id)
-                moved = reschedule_booking(booking.user, booking.id, hold.id, version, actor=request.user)
+                moved = reschedule_booking(booking.user, booking.id, hold.id, version, actor=request.user, staff_override=True)
             return Response({"status": moved.status, "version": moved.version})
         raise Http404()
 

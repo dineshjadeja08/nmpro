@@ -611,6 +611,40 @@ def test_quote_confirmation_idempotency_cancel_and_reschedule(setup_booking):
 
 
 @pytest.mark.django_db
+def test_staff_can_reschedule_advance_paid_booking_without_changing_payment(setup_booking):
+    from domains.operations.models import OperationsGrant
+
+    s = setup_booking
+    customer = s["client"]
+    held = hold(customer, s["package"], s["address"], s["slot"]).json()
+    quote = customer.post("/api/v1/checkout/quote/", {"hold_id": held["id"]}, format="json").json()
+    created = customer.post("/api/v1/bookings/", {"hold_id": held["id"], "quote_id": quote["id"],
+        "accepted_total_paise": 49000, "terms_accepted": True}, format="json", HTTP_IDEMPOTENCY_KEY="staff-reschedule")
+    assert created.status_code == 201, created.content
+    booking = Booking.objects.get(id=created.json()["id"])
+    booking.status = "CONFIRMED"
+    booking.payment_status = "ADVANCE_PAID"
+    booking.save(update_fields=["status", "payment_status"])
+    staff_user = get_user_model().objects.create_user(username="reschedule-staff", phone_e164="+919876543212")
+    OperationsGrant.objects.create(user=staff_user, role="SUPPORT_AGENT")
+    staff = APIClient()
+    staff.force_authenticate(user=staff_user)
+    slots = staff.get(f"/api/v1/operations/bookings/{booking.id}/slots/")
+    assert slots.status_code == 200, slots.content
+    assert str(s["second"].id) in {slot["id"] for slot in slots.json()["slots"]}
+    moved = staff.post(f"/api/v1/operations/bookings/{booking.id}/reschedule/",
+                       {"slot_id": str(s["second"].id), "expected_version": booking.version}, format="json")
+    assert moved.status_code == 200, moved.content
+    booking.refresh_from_db()
+    assert booking.slot_id == s["second"].id
+    assert booking.status == "CONFIRMED" and booking.payment_status == "ADVANCE_PAID"
+    assert booking.version == 2
+    refused = customer.post(f"/api/v1/bookings/{booking.id}/reschedule/",
+                            {"new_hold_id": str(held["id"]), "expected_version": booking.version}, format="json")
+    assert refused.status_code in (400, 409)
+
+
+@pytest.mark.django_db
 def test_expired_hold_price_change_prepaid_block_and_cross_customer(setup_booking):
     s = setup_booking
     client = s["client"]

@@ -436,3 +436,27 @@ def test_admin_can_verify_partner_and_queue_notification(setup):
     notification = Notification.objects.get(recipient=profile.user, event="TECHNICIAN_VERIFIED")
     Notification._meta.get_field("status").clean(notification.status, notification)
     assert notification.status == "BLOCKED_CONFIGURATION"
+
+
+def test_admin_can_finish_manually_completed_kyc(setup):
+    """A partner who never tapped Submit can be approved once all checks are complete."""
+    created = join(APIClient(), setup, phone="9840011444")
+    assert created.status_code == 201, created.content
+    profile = TechnicianProfile.objects.get(user__phone_e164="+919840011444")
+    profile.verification_status = "PENDING_DOCUMENTS"
+    profile.save(update_fields=["verification_status"])
+    document = profile.documents.first()
+    skill = profile.skills.first()
+    setup["admin"].post(f"/api/v1/technicians/admin/documents/{document.id}/review/",
+                        {"status": "APPROVED"}, format="json")
+    setup["admin"].post(f"/api/v1/technicians/admin/skills/{skill.id}/verify/", {}, format="json")
+    blocked = setup["admin"].post(f"/api/v1/technicians/admin/applications/{profile.id}/review/",
+                                  {"status": "VERIFIED"}, format="json")
+    assert blocked.status_code == 409  # A service area is still required.
+    setup["admin"].post(f"/api/v1/technicians/admin/applications/{profile.id}/zones/",
+                        {"zone_id": str(setup["zone"].id)}, format="json")
+    approved = setup["admin"].post(f"/api/v1/technicians/admin/applications/{profile.id}/review/",
+                                   {"status": "VERIFIED"}, format="json")
+    assert approved.status_code == 200, approved.content
+    profile.refresh_from_db()
+    assert profile.verification_status == "VERIFIED" and profile.is_active

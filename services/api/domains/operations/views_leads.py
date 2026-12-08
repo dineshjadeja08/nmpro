@@ -383,7 +383,7 @@ class LeadDetailView(APIView):
     @transaction.atomic
     def patch(self, request, lead_id):
         lead_access(request.user, edit=True)
-        lead = get_object_or_404(scoped_leads(request.user).select_for_update(), id=lead_id)
+        lead = get_object_or_404(scoped_leads(request.user).select_for_update(of=("self",)), id=lead_id)
         form = LeadInput(data=request.data, partial=True)
         form.is_valid(raise_exception=True)
         return Response(lead_data(save_lead(request.user, form.validated_data, lead), True, True))
@@ -395,7 +395,7 @@ class LeadFollowUpsView(APIView):
     @transaction.atomic
     def post(self, request, lead_id):
         lead_access(request.user, edit=True)
-        lead = get_object_or_404(scoped_leads(request.user).select_for_update(), id=lead_id)
+        lead = get_object_or_404(scoped_leads(request.user).select_for_update(of=("self",)), id=lead_id)
         if lead.status in {"CONVERTED", "LOST", "CANCELLED"}:
             raise serializers.ValidationError("This lead is closed.")
         due_at = serializers.DateTimeField().run_validation(request.data.get("due_at"))
@@ -419,7 +419,7 @@ class LeadFollowUpCompleteView(APIView):
     @transaction.atomic
     def post(self, request, lead_id, follow_up_id):
         lead_access(request.user, edit=True)
-        lead = get_object_or_404(scoped_leads(request.user).select_for_update(), id=lead_id)
+        lead = get_object_or_404(scoped_leads(request.user).select_for_update(of=("self",)), id=lead_id)
         follow_up = get_object_or_404(LeadFollowUp.objects.select_for_update(), id=follow_up_id,
             lead=lead, completed_at__isnull=True)
         follow_up.completed_at = timezone.now()
@@ -442,7 +442,7 @@ class LeadConvertView(APIView):
         from domains.bookings.models import Booking, BookingItem, BookingPriceSnapshot, BookingStatusEvent
 
         lead_access(request.user, edit=True)
-        lead = get_object_or_404(scoped_leads(request.user).select_for_update(), id=lead_id)
+        lead = get_object_or_404(scoped_leads(request.user).select_for_update(of=("self",)), id=lead_id)
         if lead.converted_booking_id:
             return Response(lead_data(lead, True, True))
         if lead.status in {"LOST", "CANCELLED"}:

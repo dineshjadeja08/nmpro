@@ -116,7 +116,8 @@ def review_application(actor, profile_id, target, note=""):
         require_admin(actor, "TECH_ADMIN")
         if profile.verification_status != "VERIFIED":
             raise JobConflict("Only verified technicians can be suspended.")
-    elif profile.verification_status != "UNDER_REVIEW" or target not in ("VERIFIED", "REJECTED"):
+    elif (profile.verification_status not in ("UNDER_REVIEW", "PENDING_DOCUMENTS")
+          or target not in ("VERIFIED", "REJECTED")):
         raise JobConflict("Application is not awaiting review.")
     if target == "VERIFIED" and (not profile.documents.filter(kind__in=IDENTITY_KINDS, status="APPROVED").exists()
                                  or not profile.skills.filter(is_verified=True).exists()

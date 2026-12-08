@@ -145,6 +145,7 @@ class BookingPriceSnapshot(UUIDStampedModel):
     payment_policy = models.CharField(max_length=24, default="PAY_AT_VISIT")
     cancellation_cutoff_minutes = models.PositiveIntegerField(null=True, blank=True)
     reschedule_cutoff_minutes = models.PositiveIntegerField(null=True, blank=True)
+    cancellation_terms = models.JSONField(default=dict, blank=True)
 
     def save(self, *args, **kwargs):
         if not self._state.adding:

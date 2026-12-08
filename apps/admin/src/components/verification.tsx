@@ -135,7 +135,7 @@ export default function Verification() {
     selected?.skills.some((skill) => skill.is_verified) ?? false;
   const assignedArea = Boolean(selected?.zones.length);
   const canApprove =
-    selected?.verification_status === "UNDER_REVIEW" &&
+    ["UNDER_REVIEW", "PENDING_DOCUMENTS"].includes(selected?.verification_status ?? "") &&
     approvedIdentity &&
     verifiedSkill &&
     assignedArea;
@@ -587,7 +587,7 @@ export default function Verification() {
                 )}
               </div>
 
-              {selected.verification_status === "UNDER_REVIEW" && (
+              {["UNDER_REVIEW", "PENDING_DOCUMENTS"].includes(selected.verification_status) && (
                 <div className="rounded-xl border border-teal-200 bg-white p-5 shadow-sm">
                   <h3 className="text-sm font-bold text-slate-950">
                     Final decision

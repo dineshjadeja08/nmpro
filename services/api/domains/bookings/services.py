@@ -612,7 +612,7 @@ def cancel_booking(user, booking_id, expected_version, reason, actor=None):
 
 
 @transaction.atomic
-def reschedule_booking(user, booking_id, new_hold_id, expected_version, actor=None):
+def reschedule_booking(user, booking_id, new_hold_id, expected_version, actor=None, staff_override=False):
     booking_ref = Booking.objects.filter(id=booking_id, user=user).values("slot_id").first()
     hold_ref = SlotHold.objects.filter(id=new_hold_id, user=user).values("slot_id").first()
     if not booking_ref or not hold_ref:
@@ -626,14 +626,16 @@ def reschedule_booking(user, booking_id, new_hold_id, expected_version, actor=No
         raise Conflict("Contact support to reschedule a job already offered to a technician.")
     hold = SlotHold.objects.select_for_update().select_related("slot__package", "address").get(id=new_hold_id, user=user)
     _live_hold(hold, user)
-    if booking.version != expected_version or booking.status != "CONFIRMED_UNPAID":
+    allowed_statuses = ("CONFIRMED_UNPAID", "CONFIRMED") if staff_override else ("CONFIRMED_UNPAID",)
+    if booking.version != expected_version or booking.status not in allowed_statuses:
         raise Conflict("Booking state changed. Refresh its details.")
-    require_transition(booking.status, "CONFIRMED_UNPAID")
-    cutoff = booking.price_snapshot.reschedule_cutoff_minutes
-    if cutoff is None or booking.payment_status != "UNPAID":
-        raise Conflict("Online rescheduling is not configured for this booking.")
-    if booking.slot.start_at <= timezone.now() + timedelta(minutes=cutoff):
-        raise Conflict("The rescheduling window has closed.")
+    if not staff_override:
+        require_transition(booking.status, "CONFIRMED_UNPAID")
+        cutoff = booking.price_snapshot.reschedule_cutoff_minutes
+        if cutoff is None or booking.payment_status != "UNPAID":
+            raise Conflict("Online rescheduling is not configured for this booking.")
+        if booking.slot.start_at <= timezone.now() + timedelta(minutes=cutoff):
+            raise Conflict("The rescheduling window has closed.")
     zone = serviceable(hold.slot.package, hold.address)
     if (not zone or zone.id != hold.slot.zone_id or hold.slot.package_id != booking.package_id
             or hold.address_id != booking.address_id or zone.id != booking.slot.zone_id
@@ -656,8 +658,8 @@ def reschedule_booking(user, booking_id, new_hold_id, expected_version, actor=No
     booking.save(update_fields=["slot", "address", "version", "updated_at"])
     hold.status = "CONSUMED"
     hold.save(update_fields=["status", "updated_at"])
-    BookingStatusEvent.objects.create(booking=booking, from_status="CONFIRMED_UNPAID",
-                                       to_status="CONFIRMED_UNPAID", actor=actor or user,
+    BookingStatusEvent.objects.create(booking=booking, from_status=booking.status,
+                                       to_status=booking.status, actor=actor or user,
                                        reason=f"Rescheduled from {old_slot.start_at.isoformat()}")
     OutboxEvent.objects.create(event_type="BOOKING_RESCHEDULED", aggregate_id=booking.id,
                                payload={"booking_id": str(booking.id)})
