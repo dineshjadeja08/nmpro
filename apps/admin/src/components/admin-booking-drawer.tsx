@@ -78,7 +78,7 @@ export function AdminBookingDrawer({
 
   const refreshBooking = useCallback(async () => {
     try {
-      const fresh = await api<Row>(`/operations/bookings/${booking.id}/`);
+      const fresh = await api<Row>(`/admin/bookings/${booking.id}/`);
       setLiveBooking(fresh);
     } catch {
       // Fall back to parent state
@@ -115,6 +115,7 @@ export function AdminBookingDrawer({
     try {
       const res = await api<{ slots: typeof slots }>(`/operations/bookings/${booking.id}/slots/`);
       setSlots(res.slots || []);
+      setSelectedSlotId("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load slots.");
     }
@@ -230,7 +231,7 @@ export function AdminBookingDrawer({
               tab === "slots" ? "border-teal-700 text-teal-800" : "border-transparent text-slate-500 hover:text-slate-800"
             }`}
           >
-            Reschedule Slot
+            {liveBooking.slot_id ? "Reschedule Slot" : "Schedule Slot"}
           </button>
         </div>
 
@@ -279,9 +280,11 @@ export function AdminBookingDrawer({
                   <div className="rounded-lg bg-slate-50 p-3 border border-slate-100">
                     <span className="text-slate-500 block text-[10px] uppercase font-bold">Scheduled Time</span>
                     <strong className="text-slate-900 text-sm mt-0.5 block">
-                      {liveBooking.start_at || liveBooking.slot_start
-                        ? new Date(String(liveBooking.start_at ?? liveBooking.slot_start)).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })
-                        : "Assigned Window"}
+                      {liveBooking.slot_id === null
+                        ? "Not scheduled"
+                        : liveBooking.start_at || liveBooking.slot_start
+                          ? new Date(String(liveBooking.start_at ?? liveBooking.slot_start)).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })
+                          : "Assigned Window"}
                     </strong>
                   </div>
                   <div className="rounded-lg bg-slate-50 p-3 border border-slate-100">
@@ -586,7 +589,7 @@ export function AdminBookingDrawer({
           {/* TAB 4: RESCHEDULE */}
           {tab === "slots" && (
             <div className="space-y-4">
-              <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">Available Appointment Slots</h3>
+              <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">{liveBooking.slot_id ? "Reschedule appointment" : "Schedule this work order"}</h3>
               <p className="text-xs text-slate-500">Select an open slot within the customer&apos;s service zone.</p>
               {slots.length === 0 ? (
                 <div className="p-6 text-center text-xs text-slate-400">No alternative slots available.</div>
@@ -625,7 +628,7 @@ export function AdminBookingDrawer({
                 onClick={handleReschedule}
                 className="w-full rounded-lg bg-teal-700 py-2.5 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-50 transition"
               >
-                Confirm Reschedule
+                {liveBooking.slot_id ? "Confirm reschedule" : "Confirm appointment"}
               </button>
             </div>
           )}

@@ -123,6 +123,7 @@ def booking_data(b):
         "service": b.service.name if b.service else "",
         "package": pkg.name if pkg else "Custom Work Order",
         "service_id": str(b.service_id),
+        "slot_id": str(slot.id) if slot else None,
         "zone_id": str(zone_obj.id) if zone_obj else None,
         "zone": zone_obj.name if zone_obj else (addr.city if addr else ""),
         "start_at": slot.start_at if slot else (b.confirmed_at or b.created_at),
@@ -282,9 +283,9 @@ class OperationsBookingActionView(APIView):
             slot_id = serializers.UUIDField().run_validation(request.data.get("slot_id"))
             with transaction.atomic():
                 booking = get_object_or_404(Booking.objects.select_related("user", "package", "address", "slot"), id=booking_id)
-                if not booking.slot_id or not booking.package_id or not booking.address_id or booking.status not in ("CONFIRMED_UNPAID", "CONFIRMED"):
+                if not booking.package_id or not booking.address_id or booking.status not in ("CONFIRMED_UNPAID", "CONFIRMED") or (not booking.slot_id and not booking.is_manual_work_order):
                     raise serializers.ValidationError("Only confirmed bookings with an appointment can be rescheduled here.")
-                for sid in sorted([booking.slot_id, slot_id]):
+                for sid in sorted({sid for sid in (booking.slot_id, slot_id) if sid}):
                     get_object_or_404(AppointmentSlot.objects.select_for_update(), id=sid)
                 hold = create_hold(booking.user, booking.package, booking.address, slot_id)
                 moved = reschedule_booking(booking.user, booking.id, hold.id, version, actor=request.user, staff_override=True)

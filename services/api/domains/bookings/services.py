@@ -617,9 +617,11 @@ def reschedule_booking(user, booking_id, new_hold_id, expected_version, actor=No
     hold_ref = SlotHold.objects.filter(id=new_hold_id, user=user).values("slot_id").first()
     if not booking_ref or not hold_ref:
         raise ValidationError("Booking or reservation not found.")
+    if not booking_ref["slot_id"] and not staff_override:
+        raise ValidationError("This booking has no appointment to reschedule.")
     if booking_ref["slot_id"] == hold_ref["slot_id"]:
         raise ValidationError("Choose a different appointment.")
-    for slot_id in sorted([booking_ref["slot_id"], hold_ref["slot_id"]]):
+    for slot_id in sorted({slot_id for slot_id in (booking_ref["slot_id"], hold_ref["slot_id"]) if slot_id}):
         AppointmentSlot.objects.select_for_update().get(id=slot_id)
     booking = Booking.objects.select_for_update(of=("self",)).select_related("price_snapshot", "slot").get(id=booking_id, user=user)
     if booking.technician_offers.filter(status="OFFERED").exists() or hasattr(booking, "technician_assignment"):
@@ -638,7 +640,7 @@ def reschedule_booking(user, booking_id, new_hold_id, expected_version, actor=No
             raise Conflict("The rescheduling window has closed.")
     zone = serviceable(hold.slot.package, hold.address)
     if (not zone or zone.id != hold.slot.zone_id or hold.slot.package_id != booking.package_id
-            or hold.address_id != booking.address_id or zone.id != booking.slot.zone_id
+            or hold.address_id != booking.address_id or (booking.slot and zone.id != booking.slot.zone_id)
             or not hold.slot.is_active or hold.slot.is_blackout):
         raise Conflict("The new appointment is no longer available for this service and address.")
     if settings.PILOT_ENABLED:
@@ -660,7 +662,8 @@ def reschedule_booking(user, booking_id, new_hold_id, expected_version, actor=No
     hold.save(update_fields=["status", "updated_at"])
     BookingStatusEvent.objects.create(booking=booking, from_status=booking.status,
                                        to_status=booking.status, actor=actor or user,
-                                       reason=f"Rescheduled from {old_slot.start_at.isoformat()}")
+                                       reason=(f"Rescheduled from {old_slot.start_at.isoformat()}" if old_slot
+                                               else "Appointment scheduled by staff"))
     OutboxEvent.objects.create(event_type="BOOKING_RESCHEDULED", aggregate_id=booking.id,
                                payload={"booking_id": str(booking.id)})
     AuditLog.objects.create(actor=actor or user, action="BOOKING_RESCHEDULED", resource_type="Booking",

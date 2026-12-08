@@ -107,6 +107,16 @@ type ZoneOption = {
   is_active: boolean;
 };
 
+async function loadAllOptions<T>(endpoint: string): Promise<T[]> {
+  const rows: T[] = [];
+  for (let page = 1; ; page += 1) {
+    const separator = endpoint.includes("?") ? "&" : "?";
+    const response = await api<{ count: number; results: T[] }>(`${endpoint}${separator}page=${page}`);
+    rows.push(...(response.results ?? []));
+    if (!response.results?.length || rows.length >= response.count) return rows;
+  }
+}
+
 type CompanyUser = {
   id: string;
   user_id: number;
@@ -511,11 +521,11 @@ export function AdminTechnicianWorkspace({ technicianId, canEdit }: { technician
   const loadOptions = useCallback(async () => {
     try {
       const [svcRes, zoneRes] = await Promise.all([
-        api<{ results: CatalogServiceOption[] }>("/admin/services/?page=1"),
-        api<{ results: ZoneOption[] }>("/admin/zones/?page=1"),
+        loadAllOptions<CatalogServiceOption>("/admin/services/"),
+        loadAllOptions<ZoneOption>("/admin/zones/"),
       ]);
-      setAllServices(svcRes.results ?? []);
-      setAllZones(zoneRes.results ?? []);
+      setAllServices(svcRes);
+      setAllZones(zoneRes);
     } catch {
       // Options load best-effort
     }

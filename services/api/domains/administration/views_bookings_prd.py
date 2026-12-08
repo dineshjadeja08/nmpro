@@ -326,7 +326,7 @@ class AdminBookingActionView(APIView):
     @transaction.atomic
     def post(self, request, booking_id, action):
         require(request.user, "VIEW_ADMIN")
-        booking = get_object_or_404(Booking.objects.select_for_update().select_related("price_snapshot"), id=booking_id)
+        booking = get_object_or_404(Booking.objects.select_related("price_snapshot").select_for_update(of=("self",)), id=booking_id)
         note = serializers.CharField(max_length=240, allow_blank=True, required=False).run_validation(
             request.data.get("notes") or request.data.get("reason") or ""
         )

@@ -1,7 +1,6 @@
 from datetime import timedelta
 from uuid import uuid4
 
-from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Count, Q
@@ -497,13 +496,23 @@ class LeadConvertView(APIView):
                 latitude=lead.latitude,
                 longitude=lead.longitude,
             )
-            package = ServicePackage.objects.filter(service=lead.service, is_active=True).first()
+            manual_slot_id = request.data.get("manual_slot_id")
+            if manual_slot_id:
+                package_id = serializers.UUIDField().run_validation(request.data.get("manual_package_id"))
+                package = get_object_or_404(ServicePackage, id=package_id, service=lead.service, is_active=True)
+                slot_id = serializers.UUIDField().run_validation(manual_slot_id)
+                hold = create_hold(user, package, address, slot_id)
+            else:
+                package = ServicePackage.objects.filter(service=lead.service, is_active=True).first()
+                hold = None
             start_otp = f"{random.randint(1000, 9999)}"
             booking = Booking.objects.create(
                 user=user,
                 service=lead.service,
                 package=package,
                 address=address,
+                slot=hold.slot if hold else None,
+                hold=hold,
                 status="CONFIRMED",
                 payment_status="PAID" if lead.payment_status == "PAID" else "UNPAID",
                 reference=next_work_order_reference(),
@@ -512,6 +521,9 @@ class LeadConvertView(APIView):
                 is_manual_work_order=True,
                 problem_description=notes or lead.problem_description or lead.internal_notes or "",
             )
+            if hold:
+                hold.status = "CONSUMED"
+                hold.save(update_fields=["status", "updated_at"])
             raw_items = lead.service_items or [{"service_id": str(lead.service_id), "quantity": 1}]
             services_by_id = {str(s.id): s for s in Service.objects.filter(id__in=[i.get("service_id") for i in raw_items if i.get("service_id")])}
             snapshot_lines = []
@@ -561,8 +573,8 @@ class LeadConversionOptionsView(APIView):
     def get(self, request, lead_id):
         lead_access(request.user, edit=True)
         lead = get_object_or_404(scoped_leads(request.user), id=lead_id)
-        if lead.status != "QUALIFIED" or not all([lead.address, lead.area, lead.city, lead.pincode, lead.zone_id]):
-            return Response({"packages": [], "detail": "Qualify the lead and complete its address first."})
+        if lead.status in {"CONVERTED", "LOST", "CANCELLED"} or not all([lead.address, lead.city, lead.pincode, lead.zone_id]):
+            return Response({"packages": [], "detail": "Complete the service address and PIN code before choosing an appointment."})
         address = Address(user_id=0, zone=lead.zone, line_1=lead.address, locality=lead.area,
             city=lead.city, postal_code=lead.pincode)
         now = timezone.now()
@@ -572,8 +584,6 @@ class LeadConversionOptionsView(APIView):
                 continue
             rule = PricingRule.objects.filter(package=package, zone=lead.zone, is_active=True).first()
             if not rule:
-                continue
-            if rule.payment_policy == "PREPAID" and not settings.RAZORPAY_ENABLED:
                 continue
             try:
                 _, total = calculate_price(rule)

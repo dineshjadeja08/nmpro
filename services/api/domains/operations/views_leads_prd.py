@@ -65,7 +65,7 @@ class LeadScheduleView(APIView):
     @transaction.atomic
     def post(self, request, lead_id):
         lead_access(request.user, edit=True)
-        lead = get_object_or_404(scoped_leads(request.user).select_for_update(), id=lead_id)
+        lead = get_object_or_404(scoped_leads(request.user).select_for_update(of=("self",)), id=lead_id)
         preferred_date = serializers.DateField().run_validation(request.data.get("preferred_date"))
         preferred_time = serializers.TimeField(required=False, allow_null=True).run_validation(request.data.get("preferred_time"))
         lead.preferred_date = preferred_date
@@ -85,7 +85,7 @@ class LeadReminderView(APIView):
     @transaction.atomic
     def post(self, request, lead_id):
         lead_access(request.user, edit=True)
-        lead = get_object_or_404(scoped_leads(request.user).select_for_update(), id=lead_id)
+        lead = get_object_or_404(scoped_leads(request.user).select_for_update(of=("self",)), id=lead_id)
         channel = serializers.ChoiceField(choices=["SMS", "WHATSAPP", "EMAIL"]).run_validation(request.data.get("channel", "SMS"))
         note = serializers.CharField(max_length=500, allow_blank=True, required=False).run_validation(request.data.get("note", ""))
         lead.last_activity_at = timezone.now()
@@ -104,7 +104,7 @@ class LeadPaymentLinkView(APIView):
         lead_access(request.user, edit=True)
         if settings.RAZORPAY_ENABLED:
             raise PaymentUnavailable("Lead payment links are not available yet.")
-        lead = get_object_or_404(scoped_leads(request.user).select_for_update(), id=lead_id)
+        lead = get_object_or_404(scoped_leads(request.user).select_for_update(of=("self",)), id=lead_id)
         channel = serializers.ChoiceField(choices=["SMS", "WHATSAPP"]).run_validation(request.data.get("channel", "SMS"))
         payment_scope = serializers.ChoiceField(choices=["FULL", "ADVANCE"]).run_validation(request.data.get("payment_scope", "FULL"))
         base_total = lead.quoted_amount_paise or lead.service.starting_price_paise or 100
@@ -135,7 +135,7 @@ class LeadRecordContactView(APIView):
     @transaction.atomic
     def post(self, request, lead_id):
         lead_access(request.user, edit=True)
-        lead = get_object_or_404(scoped_leads(request.user).select_for_update(), id=lead_id)
+        lead = get_object_or_404(scoped_leads(request.user).select_for_update(of=("self",)), id=lead_id)
         channel = serializers.ChoiceField(choices=["PHONE", "WHATSAPP", "SMS", "EMAIL"]).run_validation(request.data.get("channel", "PHONE"))
         outcome = serializers.CharField(max_length=200, allow_blank=True, required=False).run_validation(request.data.get("outcome", ""))
         notes = serializers.CharField(max_length=2000, allow_blank=True, required=False).run_validation(request.data.get("notes", ""))
@@ -157,7 +157,7 @@ class LeadRecordManualPaymentView(APIView):
     @transaction.atomic
     def post(self, request, lead_id):
         lead_access(request.user, edit=True)
-        lead = get_object_or_404(scoped_leads(request.user).select_for_update(), id=lead_id)
+        lead = get_object_or_404(scoped_leads(request.user).select_for_update(of=("self",)), id=lead_id)
         amount_paise = serializers.IntegerField(min_value=1).run_validation(request.data.get("amount_paise"))
         method = serializers.ChoiceField(choices=["CASH", "UPI", "BANK_TRANSFER", "OTHER"]).run_validation(request.data.get("method", "UPI"))
         reference = serializers.CharField(max_length=120, allow_blank=True, required=False).run_validation(request.data.get("reference", ""))

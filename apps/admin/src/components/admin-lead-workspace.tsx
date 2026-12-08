@@ -875,6 +875,13 @@ export function AdminLeadDetailWorkspace({
   const [whatsappConsent, setWhatsappConsent] = useState(false);
   const [paymentPending, setPaymentPending] = useState(false);
   const [conversionPending, setConversionPending] = useState(false);
+  const [appointmentPackages, setAppointmentPackages] = useState<Array<{
+    id: string; name: string; slots: Array<{ id: string; start_at: string; remaining: number }>;
+  }>>([]);
+  const [appointmentPackageId, setAppointmentPackageId] = useState("");
+  const [appointmentSlotId, setAppointmentSlotId] = useState("");
+  const [appointmentLoading, setAppointmentLoading] = useState(false);
+  const [appointmentMessage, setAppointmentMessage] = useState("");
   const [copiedLink, setCopiedLink] = useState(false);
 
   const loadAll = useCallback(
@@ -1064,9 +1071,9 @@ export function AdminLeadDetailWorkspace({
       });
       setLead(updated);
       setScheduleOpen(false);
-      setNotice("Job schedule updated.");
+      setNotice("Preferred visit time saved. Select an appointment slot when creating the work order.");
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : "Could not schedule job.");
+      setActionError(e instanceof Error ? e.message : "Could not save preferred visit time.");
     } finally {
       setScheduling(false);
     }
@@ -1109,6 +1116,7 @@ export function AdminLeadDetailWorkspace({
     try {
       const updated = await api<LeadRecord>(`/operations/leads/${lead.id}/convert/`, "POST", {
         notes: conversionNotes.trim(),
+        ...(appointmentSlotId ? { manual_package_id: appointmentPackageId, manual_slot_id: appointmentSlotId } : {}),
       });
       setLead(updated);
       setNotice("Work order created from lead!");
@@ -1116,6 +1124,25 @@ export function AdminLeadDetailWorkspace({
       setActionError(e instanceof Error ? e.message : "Could not create work order.");
     } finally {
       setConversionPending(false);
+    }
+  };
+
+  const loadAppointmentOptions = async () => {
+    if (!lead) return;
+    setAppointmentLoading(true);
+    setActionError("");
+    try {
+      const result = await api<{ packages: typeof appointmentPackages; detail?: string }>(
+        `/operations/leads/${lead.id}/conversion-options/`,
+      );
+      setAppointmentPackages(result.packages ?? []);
+      setAppointmentPackageId("");
+      setAppointmentSlotId("");
+      setAppointmentMessage(result.detail || (result.packages?.length ? "Choose a package and an open appointment." : "No bookable appointments are available for this address."));
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Could not load appointment slots.");
+    } finally {
+      setAppointmentLoading(false);
     }
   };
 
@@ -1433,7 +1460,7 @@ export function AdminLeadDetailWorkspace({
           {/* Schedule Job Row */}
           <div className="mt-5 flex items-center justify-between border-y border-slate-200 py-3.5 text-xs">
             <div>
-              <p className="font-bold text-slate-900">Schedule Job:</p>
+              <p className="font-bold text-slate-900">Preferred visit time (lead):</p>
               <p className="mt-0.5 text-slate-500">{scheduledText}</p>
             </div>
             {canEdit && lead.status !== "CONVERTED" && (
@@ -1453,6 +1480,39 @@ export function AdminLeadDetailWorkspace({
 
           {/* Notes & Payment/Convert Actions */}
           <div className="mt-4 space-y-3">
+            {lead.status !== "CONVERTED" && (
+              <div className="rounded-xl border border-teal-100 bg-teal-50/60 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <strong className="text-xs text-slate-900">Appointment for this work order</strong>
+                  <button type="button" disabled={appointmentLoading} onClick={() => void loadAppointmentOptions()}
+                    className="text-xs font-bold text-teal-700 hover:underline disabled:opacity-50">
+                    {appointmentLoading ? "Loading slots..." : "Find available slots"}
+                  </button>
+                </div>
+                {appointmentMessage && <p className="text-xs text-slate-600">{appointmentMessage}</p>}
+                {appointmentPackages.length > 0 && (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <label className="text-xs font-semibold text-slate-700">Service option
+                      <select value={appointmentPackageId} onChange={(e) => { setAppointmentPackageId(e.target.value); setAppointmentSlotId(""); }}
+                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs">
+                        <option value="">Select option</option>
+                        {appointmentPackages.map((pkg) => <option key={pkg.id} value={pkg.id}>{pkg.name}</option>)}
+                      </select>
+                    </label>
+                    <label className="text-xs font-semibold text-slate-700">Appointment slot
+                      <select value={appointmentSlotId} onChange={(e) => setAppointmentSlotId(e.target.value)} disabled={!appointmentPackageId}
+                        className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs disabled:opacity-50">
+                        <option value="">Select date and time</option>
+                        {appointmentPackages.find((pkg) => pkg.id === appointmentPackageId)?.slots.map((slot) => (
+                          <option key={slot.id} value={slot.id}>{new Date(slot.start_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                )}
+                <p className="text-[11px] text-slate-500">If you leave the slot empty, the work order is created unscheduled. You can assign a slot from its booking drawer later.</p>
+              </div>
+            )}
             <input
               type="text"
               value={conversionNotes}
@@ -1711,7 +1771,7 @@ export function AdminLeadDetailWorkspace({
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="flex items-center gap-2 text-base font-bold text-slate-900">
                 <Calendar className="h-4 w-4 text-[#0f766e]" />
-                <span>Schedule Job</span>
+                <span>Set preferred visit time</span>
               </h3>
               <button
                 type="button"
@@ -1754,7 +1814,7 @@ export function AdminLeadDetailWorkspace({
                   disabled={scheduling}
                   className="rounded-full bg-[#0f766e] px-5 py-2 text-xs font-bold text-white hover:bg-[#115e59] disabled:opacity-50"
                 >
-                  {scheduling ? "Saving..." : "Save Schedule"}
+                  {scheduling ? "Saving..." : "Save preference"}
                 </button>
               </div>
             </form>

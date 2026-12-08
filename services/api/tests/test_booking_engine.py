@@ -645,6 +645,63 @@ def test_staff_can_reschedule_advance_paid_booking_without_changing_payment(setu
 
 
 @pytest.mark.django_db
+def test_staff_can_schedule_unslotted_manual_work_order(setup_booking):
+    from domains.operations.models import OperationsGrant
+
+    s = setup_booking
+    customer = s["client"]
+    held = hold(customer, s["package"], s["address"], s["slot"]).json()
+    quote = customer.post("/api/v1/checkout/quote/", {"hold_id": held["id"]}, format="json").json()
+    created = customer.post("/api/v1/bookings/", {"hold_id": held["id"], "quote_id": quote["id"],
+        "accepted_total_paise": 49000, "terms_accepted": True}, format="json", HTTP_IDEMPOTENCY_KEY="manual-slot")
+    assert created.status_code == 201, created.content
+    booking = Booking.objects.get(id=created.json()["id"])
+    booking.slot = None
+    booking.hold = None
+    booking.status = "CONFIRMED"
+    booking.is_manual_work_order = True
+    booking.save(update_fields=["slot", "hold", "status", "is_manual_work_order"])
+    staff_user = get_user_model().objects.create_user(username="manual-slot-staff", phone_e164="+919876543213")
+    OperationsGrant.objects.create(user=staff_user, role="SUPPORT_AGENT")
+    staff = APIClient()
+    staff.force_authenticate(user=staff_user)
+    response = staff.post(f"/api/v1/operations/bookings/{booking.id}/reschedule/",
+                          {"slot_id": str(s["second"].id), "expected_version": booking.version}, format="json")
+    assert response.status_code == 200, response.content
+    booking.refresh_from_db()
+    assert booking.slot_id == s["second"].id and booking.status == "CONFIRMED"
+    assert booking.payment_status == "UNPAID" and booking.version == 2
+
+
+@pytest.mark.django_db
+def test_lead_conversion_can_create_work_order_with_selected_slot(setup_booking):
+    from domains.administration.models import StaffRole
+
+    s = setup_booking
+    admin_user = get_user_model().objects.create_user(username="lead-slot-admin", phone_e164="+919876543214")
+    StaffRole.objects.create(user=admin_user, role="SUPER_ADMIN", assigned_by=admin_user)
+    admin = APIClient()
+    admin.force_authenticate(user=admin_user)
+    lead = admin.post("/api/v1/operations/leads/", {
+        "customer_name": "Test Customer", "mobile_number": "+919876543215",
+        "service_category_id": str(s["category"].id), "service_id": str(s["service"].id),
+        "address": "15 North Street", "area": "Mylapore", "city": "Chennai", "pincode": "600004",
+        "source": "PHONE_CALL",
+    }, format="json")
+    assert lead.status_code == 201, lead.content
+    options = admin.get(f"/api/v1/operations/leads/{lead.json()['id']}/conversion-options/")
+    assert options.status_code == 200, options.content
+    assert any(slot["id"] == str(s["slot"].id) for pkg in options.json()["packages"] for slot in pkg["slots"])
+    converted = admin.post(f"/api/v1/operations/leads/{lead.json()['id']}/convert/", {
+        "manual_package_id": str(s["package"].id), "manual_slot_id": str(s["slot"].id),
+    }, format="json")
+    assert converted.status_code == 200, converted.content
+    booking = Booking.objects.get(id=converted.json()["converted_booking_id"])
+    assert booking.is_manual_work_order and booking.slot_id == s["slot"].id
+    assert booking.hold.status == "CONSUMED"
+
+
+@pytest.mark.django_db
 def test_expired_hold_price_change_prepaid_block_and_cross_customer(setup_booking):
     s = setup_booking
     client = s["client"]
