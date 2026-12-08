@@ -189,11 +189,12 @@ def prepare_fee_payment(fee, profile, user):
             "Online payment is not available right now. Our team will share how to pay.")
 
 
-def _app_tokens(user):
+def _app_tokens(user, request=None):
     """Access and refresh tokens for the NMPRO Partner mobile app (the website uses the session cookie)."""
     from common.jwt import issue_token_pair
 
-    return issue_token_pair(user)
+    partner_app = request is not None and request.headers.get("X-NMPRO-Client") == "partner-app"
+    return issue_token_pair(user, partner_app=partner_app)
 
 
 @method_decorator(csrf_protect_unless_app, name="dispatch")
@@ -256,7 +257,7 @@ class JoinRequestView(APIView):
                     fee = ensure_joining_fee(existing)
                     login(request._request, user, backend="django.contrib.auth.backends.ModelBackend")
                     return Response({"status": existing.verification_status, "already_applied": True,
-                                     "joining_fee": joining_fee_data(fee), **_app_tokens(user),
+                                     "joining_fee": joining_fee_data(fee), **_app_tokens(user, request),
                                      "message": "You have already applied with this number."}, status=200)
                 profile = TechnicianProfile.objects.create(
                     user=user, display_name=values["name"].strip(), city=values["city"].strip(),
@@ -282,7 +283,7 @@ class JoinRequestView(APIView):
         # Signed in so the applicant can pay the joining fee straight away. Jobs stay locked until approval.
         login(request._request, user, backend="django.contrib.auth.backends.ModelBackend")
         return Response({"status": profile.verification_status, "already_applied": False,
-                         "joining_fee": joining_fee_data(fee), **_app_tokens(user),
+                         "joining_fee": joining_fee_data(fee), **_app_tokens(user, request),
                          "message": "Request received. Pay the joining fee to complete your application."},
                         status=201)
 

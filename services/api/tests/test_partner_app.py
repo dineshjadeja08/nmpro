@@ -460,3 +460,46 @@ def test_admin_can_finish_manually_completed_kyc(setup):
     assert approved.status_code == 200, approved.content
     profile.refresh_from_db()
     assert profile.verification_status == "VERIFIED" and profile.is_active
+
+
+def test_partner_app_quick_flow_accepted_job_start_with_code_then_complete(working_tech, setup):
+    """Partner app flow: accepted job → Start job (customer's start code, no inspection or quote) → Job completed."""
+    now = timezone.now()
+    slot = AppointmentSlot.objects.create(zone=setup["zone"], package=setup["package"], start_at=now + timedelta(hours=2),
+                                          end_at=now + timedelta(hours=3), capacity=5, is_active=True)
+    booking = Booking.objects.create(user=working_tech["customer"], service=setup["service"], package=setup["package"],
+                                     address=working_tech["address"], slot=slot, status="CONFIRMED", reference="NP-QUICK-1",
+                                     start_otp_code="4321")
+    from domains.bookings.models import BookingPriceSnapshot
+
+    BookingPriceSnapshot.objects.create(booking=booking, pricing_rule_id=setup["package"].id, pricing_version=1,
+                                        lines=[], total_paise=50000)
+    offer = JobOffer.objects.create(booking=booking, technician=working_tech["tech"], status="ACCEPTED",
+                                    offered_by=working_tech["tech"].user, expires_at=now)
+    job = JobAssignment.objects.create(booking=booking, technician=working_tech["tech"], offer=offer, assigned_at=now)
+    client = working_tech["client"]
+    base = f"/api/v1/technicians/jobs/{job.id}"
+    assert client.post(f"{base}/start/", {"otp": "1111"}, format="json").status_code == 400
+    started = client.post(f"{base}/start/", {"otp": "4321"}, format="json")
+    assert started.status_code == 200 and started.json()["status"] == "IN_PROGRESS"
+    done = client.post(f"{base}/complete/", {"checklist": ["Work completed"], "work_notes": "Job completed"}, format="json")
+    assert done.status_code == 200, done.content
+    job.refresh_from_db()
+    assert job.status == "SERVICE_COMPLETED"
+
+
+def test_partner_app_sessions_last_15_days_but_staff_and_web_keep_one_hour(working_tech, setup, settings):
+    from common.jwt import decode_jwt
+
+    headers = {"HTTP_X_NMPRO_CLIENT": "partner-app"}
+    signin = APIClient().post("/api/v1/auth/firebase/partner/", {"id_token": "dev-token:+919840033445"}, format="json", **headers)
+    assert signin.status_code == 200, signin.content
+    claims = decode_jwt(signin.json()["access"], expected_type="access")
+    assert claims["exp"] - claims["iat"] == settings.PARTNER_ACCESS_SECONDS == 15 * 86400
+    renewed = APIClient().post("/api/v1/auth/refresh/", {"refresh": signin.json()["refresh"]}, format="json", **headers)
+    renewed_claims = decode_jwt(renewed.json()["access"], expected_type="access")
+    assert renewed_claims["exp"] - renewed_claims["iat"] == 15 * 86400
+    # Without the partner app header (the website) the usual one-hour token is issued.
+    web = APIClient().post("/api/v1/auth/refresh/", {"refresh": renewed.json()["refresh"]}, format="json")
+    web_claims = decode_jwt(web.json()["access"], expected_type="access")
+    assert web_claims["exp"] - web_claims["iat"] == settings.JWT_ACCESS_SECONDS

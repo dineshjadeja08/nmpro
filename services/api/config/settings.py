@@ -150,6 +150,9 @@ REST_FRAMEWORK = {
 JWT_SIGNING_KEY = os.getenv("JWT_SIGNING_KEY", SECRET_KEY)
 JWT_ACCESS_SECONDS = int(os.getenv("JWT_ACCESS_SECONDS", "3600"))
 JWT_REFRESH_SECONDS = int(os.getenv("JWT_REFRESH_SECONDS", str(60 * 60 * 24 * 14)))
+# Partner app sessions (technicians only, never staff): 15-day access token, 30-day refresh token.
+PARTNER_ACCESS_SECONDS = int(os.getenv("PARTNER_ACCESS_SECONDS", str(60 * 60 * 24 * 15)))
+PARTNER_REFRESH_SECONDS = int(os.getenv("PARTNER_REFRESH_SECONDS", str(60 * 60 * 24 * 30)))
 PUSH_PROVIDER = os.getenv("PUSH_PROVIDER", "")
 # Web push (technician job-offer alerts). Generate a key pair with `python manage.py generate_vapid_keys`.
 WEB_PUSH_VAPID_PUBLIC_KEY = os.getenv("WEB_PUSH_VAPID_PUBLIC_KEY", "")

@@ -114,6 +114,14 @@ def consume_otp(phone, challenge_id, code):
     return True
 
 
+def partner_app_session(request, user):
+    """Long-lived tokens only for a technician signing in from the partner app, never for staff accounts."""
+    from domains.technicians.models import TechnicianProfile
+
+    return (request.headers.get("X-NMPRO-Client") == "partner-app"
+            and TechnicianProfile.objects.filter(user=user).exists() and not is_staff_account(user))
+
+
 def require_partner_app_access(phone, allow_rejected=False):
     """Registered partners may sign in to follow their onboarding: under verification → pay the joining fee
     (only once verified) → wait for the admin to activate the account. Jobs stay locked until activation.
@@ -164,7 +172,7 @@ class OTPVerifyView(APIView):
         user, _ = User.objects.get_or_create(phone_e164=phone, defaults={"username": phone})
         login(request._request, user, backend="django.contrib.auth.backends.ModelBackend")
         request._request.session["privileged_verified_at"] = timezone.now().timestamp()
-        tokens = issue_token_pair(user)
+        tokens = issue_token_pair(user, partner_app=request.data.get("app") == "partner" and partner_app_session(request, user))
         return Response({"id": user.pk, "phone_e164": phone, **tokens})
 
 
@@ -201,7 +209,8 @@ class PartnerFirebaseAuthView(APIView):
             raise PermissionDenied("Your partner account is inactive. Please contact NammaPros.")
         login(request._request, user, backend="django.contrib.auth.backends.ModelBackend")
         request._request.session["privileged_verified_at"] = timezone.now().timestamp()
-        return Response({"id": user.pk, "phone_e164": phone, **issue_token_pair(user)})
+        return Response({"id": user.pk, "phone_e164": phone,
+                         **issue_token_pair(user, partner_app=partner_app_session(request, user))})
 
 
 @method_decorator(csrf_protect, name="dispatch")
@@ -359,7 +368,7 @@ class RefreshTokenView(APIView):
             return Response({"error": {"code": "INVALID_REFRESH", "message": str(exc.detail), "fields": {}, "request_id": ""}}, status=401)
         exp_dt = datetime.fromtimestamp(int(claims["exp"]), tz=dt_timezone.utc)
         BlacklistedRefreshToken.objects.get_or_create(jti=jti, defaults={"user": user, "expires_at": exp_dt})
-        tokens = issue_token_pair(user)
+        tokens = issue_token_pair(user, partner_app=partner_app_session(request, user))
         return Response(tokens)
 
 

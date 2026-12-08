@@ -396,7 +396,8 @@ class TechnicianJobActionView(APIView):
         target = targets[action]
         if target == "IN_PROGRESS":
             verify_start_otp(request.user, job_id, request.data.get("otp") or request.data.get("start_otp"))
-        job = transition(request.user, job_id, target)
+        # "start" is the partner app's one-step start (straight from an accepted job, no inspection or quote).
+        job = transition(request.user, job_id, target, quick=action == "start")
         return Response({"id": str(job.id), "status": job.status})
 
 

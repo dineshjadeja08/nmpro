@@ -276,19 +276,26 @@ def verify_start_otp(user, assignment_id, otp_code):
         raise ValidationError({"otp": "Incorrect start OTP."})
 
 
+# The partner app's short flow: accepted job → Start job (with the customer's start code) → Job completed.
+QUICK_START_FROM = ("ASSIGNED", "EN_ROUTE", "ARRIVED", "INSPECTING")
+
+
 @transaction.atomic
-def transition(user, assignment_id, target):
+def transition(user, assignment_id, target, quick=False):
     profile = profile_for(user, verified=True)
     assignment = JobAssignment.objects.select_for_update().filter(id=assignment_id, technician=profile).first()
     fixed_price_start = (assignment is not None and assignment.status == "INSPECTING" and target == "IN_PROGRESS"
                          and assignment.booking.package is not None
                          and assignment.booking.package.pricing_model == "FIXED_PRICE"
                          and not assignment.quotations.filter(status="SUBMITTED").exists())
-    if not assignment or (TRANSITIONS.get(assignment.status) != target and not fixed_price_start):
+    quick_start = (quick and assignment is not None and target == "IN_PROGRESS"
+                   and assignment.status in QUICK_START_FROM
+                   and not assignment.quotations.filter(status="SUBMITTED").exists())
+    if not assignment or (TRANSITIONS.get(assignment.status) != target and not fixed_price_start and not quick_start):
         raise JobConflict()
     if assignment.booking.status not in ("CONFIRMED", "CONFIRMED_UNPAID", "TECHNICIAN_ASSIGNED", "TECHNICIAN_EN_ROUTE", "TECHNICIAN_ARRIVED"):
         raise JobConflict("Booking is no longer active.")
-    if target == "IN_PROGRESS" and not assignment.quotations.filter(status="APPROVED").exists():
+    if target == "IN_PROGRESS" and not quick_start and not assignment.quotations.filter(status="APPROVED").exists():
         # Allow start if package is FIXED_PRICE or quotation approved
         if assignment.booking.package and assignment.booking.package.pricing_model != "FIXED_PRICE":
             raise JobConflict("Customer approval is required before work starts.")
