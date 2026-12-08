@@ -34,6 +34,15 @@ type ServiceItem = {
   is_active: boolean;
 };
 
+async function loadAllCatalogOptions<T>(endpoint: string): Promise<T[]> {
+  const rows: T[] = [];
+  for (let page = 1; ; page += 1) {
+    const response = await api<{ count: number; results: T[] }>(`${endpoint}?page=${page}`);
+    rows.push(...response.results);
+    if (!response.results.length || rows.length >= response.count) return rows;
+  }
+}
+
 type ZoneItem = {
   id: string;
   name: string;
@@ -554,12 +563,12 @@ export function AdminLeadCreateScreen({
     setLoadingCatalog(true);
     try {
       const [catRes, svcRes, zoneRes] = await Promise.all([
-        api<{ results?: CategoryItem[] }>("/admin/categories/"),
-        api<{ results?: ServiceItem[] }>("/admin/services/"),
+        loadAllCatalogOptions<CategoryItem>("/admin/categories/"),
+        loadAllCatalogOptions<ServiceItem>("/admin/services/"),
         api<{ results?: ZoneItem[] }>("/service-areas/").catch(() => ({ results: [] })),
       ]);
-      setCategories((catRes.results ?? []).filter((c) => c.is_active));
-      setServices((svcRes.results ?? []).filter((s) => s.is_active));
+      setCategories(catRes.filter((c) => c.is_active));
+      setServices(svcRes.filter((s) => s.is_active));
       setZones(zoneRes.results ?? []);
       setLastUpdated(new Date());
     } catch {
@@ -829,7 +838,9 @@ export function AdminLeadDetailWorkspace({
   onNavigate?: (url: string) => void;
 }) {
   const [lead, setLead] = useState<LeadRecord | null>(null);
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [services, setServices] = useState<ServiceItem[]>([]);
+  const [addCategoryId, setAddCategoryId] = useState("");
   const [zones, setZones] = useState<ZoneItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -890,13 +901,19 @@ export function AdminLeadDetailWorkspace({
       else setRefreshing(true);
       setError("");
       try {
-        const [leadRes, svcRes, zoneRes] = await Promise.all([
+        const [leadRes, catalogRes, zoneRes] = await Promise.all([
           api<LeadRecord>(`/operations/leads/${leadId}/`),
-          api<{ results?: ServiceItem[] }>("/admin/services/"),
+          silent ? Promise.resolve(null) : Promise.all([
+            loadAllCatalogOptions<CategoryItem>("/admin/categories/"),
+            loadAllCatalogOptions<ServiceItem>("/admin/services/"),
+          ]),
           api<{ results?: ZoneItem[] }>("/service-areas/").catch(() => ({ results: [] })),
         ]);
         setLead(leadRes);
-        setServices(svcRes.results ?? []);
+        if (catalogRes) {
+          setCategories(catalogRes[0].filter((c) => c.is_active));
+          setServices(catalogRes[1]);
+        }
         setZones(zoneRes.results ?? []);
         setLastUpdated(new Date());
       } catch (e) {
@@ -936,9 +953,9 @@ export function AdminLeadDetailWorkspace({
   const categoryServices = useMemo(() => {
     if (!lead) return [];
     return services.filter(
-      (s) => s.is_active && s.category_id === lead.service_category_id
+      (s) => s.is_active && s.category_id === (addCategoryId || lead.service_category_id)
     );
-  }, [lead, services]);
+  }, [lead, services, addCategoryId]);
 
   const savedQuantities = useMemo<Record<string, number>>(() => {
     if (!lead) return {};
@@ -1650,9 +1667,7 @@ export function AdminLeadDetailWorkspace({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
           <div>
             <h2 className="text-lg font-bold text-slate-900">Add services</h2>
-            <p className="text-xs text-slate-500">
-              Choose additional {lead.service_category || "related"} services and quantities for this lead.
-            </p>
+            <p className="text-xs text-slate-500">Choose a category, then add services and quantities to this lead.</p>
           </div>
           {canEdit && lead.status !== "CONVERTED" && (
             <button
@@ -1664,6 +1679,15 @@ export function AdminLeadDetailWorkspace({
               {savingServices ? "Saving..." : "Save services"}
             </button>
           )}
+        </div>
+
+        <div className="border-b border-slate-100 px-6 py-4">
+          <label htmlFor="lead-add-service-category" className="mb-1 block text-xs font-semibold text-slate-700">Service category</label>
+          <select id="lead-add-service-category" value={addCategoryId || lead.service_category_id}
+            onChange={(e) => setAddCategoryId(e.target.value)}
+            className="h-10 w-full max-w-sm rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900">
+            {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+          </select>
         </div>
 
         <div className="grid gap-3 p-6 sm:grid-cols-2 lg:grid-cols-3">
