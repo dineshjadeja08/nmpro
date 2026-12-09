@@ -132,17 +132,32 @@ class ServiceAreaListView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        from .models import Zone
+        from .models import ServiceCoverage, Zone
+        from domains.catalog.models import PricingRule
         qs = Zone.objects.filter(is_active=True, city__is_active=True).select_related("city").order_by("city__name", "name")
         if request.query_params.get("postal_code"):
             qs = qs.filter(postal_code=request.query_params["postal_code"].strip())
         if request.query_params.get("city"):
             qs = qs.filter(city__name__iexact=request.query_params["city"].strip())
+        zones = list(qs[:200])
+        priced = PricingRule.objects.filter(
+            zone__in=zones, is_active=True, package__is_active=True,
+            package__service__is_active=True, package__service__category__is_active=True,
+        ).values_list("zone_id", "package__service_id")
+        configured = {(zone_id, service_id) for zone_id, service_id in ServiceCoverage.objects.filter(
+            zone__in=[z for z in zones if z.services_configured], is_active=True,
+        ).values_list("zone_id", "service_id")}
+        available = {z.id: set() for z in zones}
+        restricted = {z.id for z in zones if z.services_configured}
+        for zone_id, service_id in priced:
+            if zone_id not in restricted or (zone_id, service_id) in configured:
+                available[zone_id].add(str(service_id))
         return Response({"results": [
             {"id": str(z.id), "name": z.name, "city": z.city.name, "state": z.state,
              "country": z.country, "postal_code": z.postal_code,
-             "locality_aliases": z.locality_aliases, "services_configured": z.services_configured}
-            for z in qs[:200]
+             "locality_aliases": z.locality_aliases, "services_configured": z.services_configured,
+             "service_ids": sorted(available[z.id])}
+            for z in zones
         ]})
 
 

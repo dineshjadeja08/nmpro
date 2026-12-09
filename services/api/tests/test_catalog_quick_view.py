@@ -329,3 +329,25 @@ def test_city_landing_pages(catalog):
     seo = client.get("/api/v1/landing-pages/best-ac-cleaning-adyar/").json()
     assert seo["kind"] == "seo_page" and seo["heading"] == "Spotless ACs in Adyar"
     assert seo["services"][0]["slug"] == "foam-jet-ac-service"
+
+
+def test_service_area_list_only_exposes_bookable_service_ids(catalog):
+    from domains.locations.models import ServiceCoverage
+
+    client = APIClient()
+    areas = client.get("/api/v1/service-areas/").json()["results"]
+    adyar = next(area for area in areas if area["postal_code"] == "600020")
+    assert adyar["service_ids"] == []
+
+    catalog["adyar"].services_configured = False
+    catalog["adyar"].save(update_fields=["services_configured"])
+    open_area = next(area for area in client.get("/api/v1/service-areas/").json()["results"]
+                     if area["postal_code"] == "600020")
+    assert set(open_area["service_ids"]) == {str(catalog["foam"].id), str(catalog["install"].id)}
+
+    catalog["adyar"].services_configured = True
+    catalog["adyar"].save(update_fields=["services_configured"])
+    ServiceCoverage.objects.create(zone=catalog["adyar"], service=catalog["foam"], is_active=True)
+    restricted = next(area for area in client.get("/api/v1/service-areas/").json()["results"]
+                      if area["postal_code"] == "600020")
+    assert restricted["service_ids"] == [str(catalog["foam"].id)]
