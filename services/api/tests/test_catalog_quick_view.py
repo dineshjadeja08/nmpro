@@ -330,6 +330,14 @@ def test_city_landing_pages(catalog):
     assert seo["kind"] == "seo_page" and seo["heading"] == "Spotless ACs in Adyar"
     assert seo["services"][0]["slug"] == "foam-jet-ac-service"
 
+    SEOLandingPage.objects.create(page_slug="ac-service-chennai-adyar", title="AC service in Adyar",
+                                  service=catalog["foam"], city=catalog["adyar"].city,
+                                  area_slug="adyar", hero_heading="AC help in Adyar", status="PUBLISHED")
+    assert "ac-service-chennai-adyar" not in client.get("/api/v1/landing-pages/").json()["slugs"]
+    assert client.get("/api/v1/landing-pages/ac-service-chennai-adyar/").json() == {
+        "kind": "redirect", "slug": "ac-service-chennai/adyar"}
+    assert client.get("/api/v1/landing-pages/ac-service-chennai-adyar/?editorial=1").json()["heading"] == "AC help in Adyar"
+
 
 def test_service_area_list_only_exposes_bookable_service_ids(catalog):
     from domains.locations.models import ServiceCoverage

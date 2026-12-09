@@ -55,7 +55,7 @@ class LandingListView(APIView):
         cities = _active_cities()
         categories = Category.objects.filter(is_active=True, services__is_active=True).distinct().order_by("sort_order")
         slugs = [landing_slug(c, city) for city in cities for c in categories]
-        slugs += list(SEOLandingPage.objects.filter(status="PUBLISHED").values_list("page_slug", flat=True))
+        slugs += list(SEOLandingPage.objects.filter(status="PUBLISHED", area_slug="").values_list("page_slug", flat=True))
         return Response({"slugs": sorted(set(slugs))})
 
 
@@ -72,6 +72,8 @@ class LandingDetailView(APIView):
         page = SEOLandingPage.objects.select_related("service__category", "city").filter(
             page_slug=slug, status="PUBLISHED").first()
         if page:
+            if page.area_slug and page.city_id and page.service_id and request.query_params.get("editorial") != "1":
+                return Response({"kind": "redirect", "slug": f"{landing_slug(page.service.category, page.city)}/{page.area_slug}"})
             services = list(page.featured_services.filter(is_active=True, category__is_active=True))
             if not services and page.service_id:
                 services = [page.service]
@@ -79,7 +81,7 @@ class LandingDetailView(APIView):
             services = list(public_services().filter(id__in=ids))
             category = page.service.category if page.service_id else (services[0].category if services else None)
             return Response({
-                "kind": "seo_page", "slug": slug,
+                "kind": "seo_page", "slug": slug, "area_slug": page.area_slug,
                 "title": page.meta_title or page.title, "description": page.meta_description,
                 "heading": page.hero_heading or page.title, "summary": page.hero_summary,
                 "content": page.content_html,
