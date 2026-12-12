@@ -149,7 +149,7 @@ REST_FRAMEWORK = {
 }
 JWT_SIGNING_KEY = os.getenv("JWT_SIGNING_KEY", SECRET_KEY)
 JWT_ACCESS_SECONDS = int(os.getenv("JWT_ACCESS_SECONDS", "3600"))
-JWT_REFRESH_SECONDS = int(os.getenv("JWT_REFRESH_SECONDS", str(60 * 60 * 24 * 14)))
+JWT_REFRESH_SECONDS = int(os.getenv("JWT_REFRESH_SECONDS", str(60 * 60 * 24 * 15)))  # 15 days, renewed on each refresh
 # Partner app sessions (technicians only, never staff): 15-day access token, 30-day refresh token.
 PARTNER_ACCESS_SECONDS = int(os.getenv("PARTNER_ACCESS_SECONDS", str(60 * 60 * 24 * 15)))
 PARTNER_REFRESH_SECONDS = int(os.getenv("PARTNER_REFRESH_SECONDS", str(60 * 60 * 24 * 30)))

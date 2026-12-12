@@ -66,7 +66,7 @@ def decode_jwt(token: str, expected_type: str = "access") -> dict:
 def issue_token_pair(user, partner_app=False) -> dict:
     """partner_app: the NMPRO Partner app keeps a partner signed in for longer (PARTNER_ACCESS_SECONDS, 15 days)."""
     access_ttl = getattr(settings, "JWT_ACCESS_SECONDS", 3600)
-    refresh_ttl = getattr(settings, "JWT_REFRESH_SECONDS", 60 * 60 * 24 * 14)
+    refresh_ttl = getattr(settings, "JWT_REFRESH_SECONDS", 60 * 60 * 24 * 15)
     if partner_app:
         access_ttl = getattr(settings, "PARTNER_ACCESS_SECONDS", access_ttl)
         refresh_ttl = max(refresh_ttl, getattr(settings, "PARTNER_REFRESH_SECONDS", refresh_ttl))
