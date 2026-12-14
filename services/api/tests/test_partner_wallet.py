@@ -257,6 +257,53 @@ def test_partners_cannot_adjust_wallets(area, wallet_on):  # noqa: F811
     assert response.status_code == 403
 
 
+def test_staff_can_record_cash_credit_and_manual_deduction(area):  # noqa: F811
+    partner = tech(area, "+919840080020")
+    from django.contrib.auth import get_user_model
+
+    staff = get_user_model().objects.create_user(username="+919800000904", phone_e164="+919800000904")
+    StaffRole.objects.create(user=staff, role="FINANCE_ADMIN", assigned_by=staff)
+    client = APIClient()
+    client.force_authenticate(user=staff)
+    url = f"/api/v1/admin/technicians/{partner.id}/wallet/"
+
+    credited = client.post(url, {"kind": "ADJUSTMENT", "amount_paise": 50000,
+                                 "note": "Cash received · Ref RC-1: Partner paid at office"}, format="json")
+    assert credited.status_code == 201, credited.content
+    assert credited.json()["balance_paise"] == 50000
+    assert credited.json()["transactions"][0]["note"].startswith("Cash received")
+
+    deducted = client.post(url, {"kind": "ADJUSTMENT", "amount_paise": -20000,
+                                 "note": "Manual deduction: Correction"}, format="json")
+    assert deducted.status_code == 201, deducted.content
+    assert deducted.json()["balance_paise"] == 30000
+    assert [tx["amount_paise"] for tx in deducted.json()["transactions"][:2]] == [-20000, 50000]
+
+
+def test_wallet_balance_in_technician_directory_is_finance_only(area):  # noqa: F811
+    partner = tech(area, "+919840080019")
+    fund(partner, 32500)
+    from django.contrib.auth import get_user_model
+
+    finance = get_user_model().objects.create_user(username="+919800000902", phone_e164="+919800000902")
+    verifier = get_user_model().objects.create_user(username="+919800000903", phone_e164="+919800000903")
+    StaffRole.objects.create(user=finance, role="FINANCE_ADMIN", assigned_by=finance)
+    StaffRole.objects.create(user=verifier, role="TECHNICIAN_VERIFIER", assigned_by=finance)
+
+    client = APIClient()
+    client.force_authenticate(user=finance)
+    result = client.get("/api/v1/admin/technicians/")
+    assert result.status_code == 200
+    row = next(item for item in result.json()["results"] if item["id"] == str(partner.id))
+    assert row["wallet_balance_paise"] == 32500
+
+    client.force_authenticate(user=verifier)
+    result = client.get("/api/v1/admin/technicians/")
+    assert result.status_code == 200
+    row = next(item for item in result.json()["results"] if item["id"] == str(partner.id))
+    assert "wallet_balance_paise" not in row
+
+
 # ---- Expo push ----
 
 class FakeResponse:

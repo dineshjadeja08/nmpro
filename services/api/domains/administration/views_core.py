@@ -398,7 +398,8 @@ class AdminTechniciansView(APIView):
 
     def get(self, request):
         require(request.user, "VIEW_ADMIN")
-        qs = TechnicianProfile.objects.select_related("user").prefetch_related(
+        finance_allowed = can(request.user, "VIEW_FINANCE")
+        qs = TechnicianProfile.objects.select_related("user", "wallet").prefetch_related(
             "skills", "zones__zone", "supported_services__category"
         ).order_by("-created_at")
         if request.query_params.get("status"):
@@ -420,6 +421,7 @@ class AdminTechniciansView(APIView):
             "app_login_enabled": p.app_login_enabled,
             "services": [s.name for s in p.supported_services.all()] or [s.code for s in p.skills.all() if s.is_verified],
             "zones": [z.zone.name for z in p.zones.all()],
+            **({"wallet_balance_paise": p.wallet.balance_paise if hasattr(p, "wallet") else 0} if finance_allowed else {}),
         })
 
     @transaction.atomic
