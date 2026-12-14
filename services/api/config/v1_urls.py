@@ -233,7 +233,9 @@ from domains.users.views import (
     PasswordLoginView,
     RefreshTokenView,
 )
-from domains.technicians.wallet import AdminTechnicianWalletView, TechnicianWalletRechargeView, TechnicianWalletView
+from domains.technicians.wallet import (AdminTechnicianWalletView, TechnicianWalletRechargeOrderView,
+                                        TechnicianWalletRechargeVerifyView, TechnicianWalletRechargeView,
+                                        TechnicianWalletView)
 
 
 urlpatterns = [
@@ -511,6 +513,8 @@ urlpatterns = [
     path("technicians/joining-fee/", JoiningFeeView.as_view()),
     path("technicians/wallet/", TechnicianWalletView.as_view()),
     path("technicians/wallet/recharge/", TechnicianWalletRechargeView.as_view()),
+    path("technicians/wallet/recharge/order/", TechnicianWalletRechargeOrderView.as_view()),
+    path("technicians/wallet/recharge/verify/", TechnicianWalletRechargeVerifyView.as_view()),
     path("technicians/joining-fee/order/", JoiningFeeOrderView.as_view()),
     path("technicians/joining-fee/link/", JoiningFeeLinkView.as_view()),
     path("technicians/joining-fee/verify/", JoiningFeeVerifyView.as_view()),

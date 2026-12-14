@@ -275,7 +275,8 @@ class PartnerWallet(UUIDStampedModel):
 
 
 class WalletRecharge(UUIDStampedModel):
-    """One recharge attempt: a Razorpay payment link the partner pays in the browser."""
+    """One recharge attempt. provider_link_id holds the Razorpay payment link id (plink_…, paid in the browser) or,
+    for the in-app checkout, the Razorpay order id (order_…)."""
     STATUSES = [("PENDING", "Waiting for payment"), ("PAID", "Paid"), ("EXPIRED", "Expired"), ("FAILED", "Failed")]
 
     wallet = models.ForeignKey(PartnerWallet, on_delete=models.PROTECT, related_name="recharges")

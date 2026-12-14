@@ -408,3 +408,82 @@ def test_join_options_tell_the_app_whether_the_wallet_is_on(db, settings):
     settings.WALLET_LEAD_CHARGE_PAISE = 15000
     wallet = APIClient().get("/api/v1/technicians/join-options/").json()["wallet"]
     assert wallet["enabled"] is True and wallet["lead_charge_paise"] == 15000
+
+
+# ---- in-app recharge (Razorpay Checkout inside the partner app) ----
+
+class FakeOrderProvider:
+    def __init__(self, captured=True, signature_ok=True, amount=600000):
+        self.captured, self.signature_ok, self.amount = captured, signature_ok, amount
+        self.orders = []
+
+    def create_order(self, amount_paise, receipt):
+        self.orders.append(receipt)
+        return {"id": f"order_{len(self.orders)}", "amount": amount_paise}
+
+    def verify_checkout(self, order_id, payment_id, signature):
+        return self.signature_ok
+
+    def fetch_payment(self, payment_id):
+        return {"id": payment_id, "order_id": "order_1", "amount": self.amount,
+                "status": "captured" if self.captured else "authorized"}
+
+    def fetch_order_payments(self, order_id):
+        return [{"id": "pay_late", "amount": self.amount, "status": "captured"}] if self.captured else []
+
+    def verify_webhook(self, raw, signature):
+        return signature == "good"
+
+
+def test_in_app_recharge_order_then_verify_credits_once(area, wallet_on, razorpay_on):  # noqa: F811
+    a = new_partner(area, "+919840080030", fee_paid=True)
+    provider = FakeOrderProvider()
+    with mock.patch("domains.payments.services.get_provider", return_value=provider):
+        order = a.client.post("/api/v1/technicians/wallet/recharge/order/", {}, format="json")
+        assert order.status_code == 201, order.content
+        body = order.json()
+        assert body["order_id"] == "order_1" and body["amount_paise"] == 600000 and body["key_id"] == "rzp_test_x"
+        proof = {"razorpay_order_id": "order_1", "razorpay_payment_id": "pay_1", "razorpay_signature": "sig"}
+        done = a.client.post("/api/v1/technicians/wallet/recharge/verify/", proof, format="json")
+        assert done.status_code == 200, done.content
+        assert done.json()["balance_paise"] == 600000
+        again = a.client.post("/api/v1/technicians/wallet/recharge/verify/", proof, format="json")
+    assert again.json()["balance_paise"] == 600000  # a repeated verify does not credit twice
+
+
+def test_in_app_recharge_refuses_a_bad_signature_or_unpaid_or_someone_elses_order(area, wallet_on, razorpay_on):  # noqa: F811
+    a = new_partner(area, "+919840080031", fee_paid=True)
+    b = new_partner(area, "+919840080032", fee_paid=True)
+    proof = {"razorpay_order_id": "order_1", "razorpay_payment_id": "pay_1", "razorpay_signature": "sig"}
+    with mock.patch("domains.payments.services.get_provider", return_value=FakeOrderProvider(signature_ok=False)):
+        a.client.post("/api/v1/technicians/wallet/recharge/order/", {}, format="json")
+        assert a.client.post("/api/v1/technicians/wallet/recharge/verify/", proof, format="json").status_code == 400
+    with mock.patch("domains.payments.services.get_provider", return_value=FakeOrderProvider(captured=False)):
+        assert a.client.post("/api/v1/technicians/wallet/recharge/verify/", proof, format="json").status_code == 400
+    with mock.patch("domains.payments.services.get_provider", return_value=FakeOrderProvider()):
+        assert b.client.post("/api/v1/technicians/wallet/recharge/verify/", proof, format="json").status_code == 400
+    assert PartnerWallet.objects.get(technician=a).balance_paise == 0
+
+
+def test_in_app_recharge_is_picked_up_if_the_app_never_verified(area, wallet_on, razorpay_on):  # noqa: F811
+    a = new_partner(area, "+919840080033", fee_paid=True)
+    wallet = fund(a, 0)
+    WalletRecharge.objects.create(wallet=wallet, amount_paise=600000, provider_link_id="order_77")
+    with mock.patch("domains.payments.services.get_provider", return_value=FakeOrderProvider()):
+        assert a.client.get("/api/v1/technicians/wallet/").json()["balance_paise"] == 600000
+
+
+def test_payment_captured_webhook_credits_an_in_app_recharge(area, wallet_on, razorpay_on, settings):  # noqa: F811
+    settings.RAZORPAY_WEBHOOK_SECRET = "whsec"
+    a = new_partner(area, "+919840080034", fee_paid=False)
+    wallet = fund(a, 0)
+    WalletRecharge.objects.create(wallet=wallet, amount_paise=600000, provider_link_id="order_88")
+    payload = {"event": "payment.captured", "payload": {"payment": {"entity": {
+        "id": "pay_88", "amount": 600000, "order_id": "order_88", "status": "captured"}}}}
+    with mock.patch("domains.payments.views.get_provider", return_value=FakeOrderProvider()):
+        response = APIClient().post("/api/v1/payments/razorpay/webhook/", data=json.dumps(payload),
+                                    content_type="application/json", HTTP_X_RAZORPAY_SIGNATURE="good")
+    assert response.status_code == 200, response.content
+    wallet.refresh_from_db()
+    assert wallet.balance_paise == 450000  # first recharge also pays the ₹1,500 joining fee
+    assert TechnicianJoiningFee.objects.get(technician=a).settled

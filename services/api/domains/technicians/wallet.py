@@ -72,11 +72,8 @@ def charge_lead(profile, assignment, actor):
                 note=f"Lead {assignment.booking.reference}")
 
 
-def start_recharge(profile, user):
-    """Create a payment link for one recharge and return the WalletRecharge."""
+def _check_can_recharge(profile):
     from rest_framework import serializers
-
-    from domains.payments.services import get_provider
 
     if not (settings.RAZORPAY_ENABLED and settings.RAZORPAY_KEY_ID):
         raise serializers.ValidationError("Online payment is not available right now. Our team will share how to pay.")
@@ -85,7 +82,66 @@ def start_recharge(profile, user):
     if not ensure_joining_fee(profile).settled and not fee_payable(profile):
         # The first recharge pays the joining fee, which is taken only after the team verifies the documents.
         raise serializers.ValidationError("You can recharge after our team has verified your documents.")
-    amount = settings.WALLET_RECHARGE_PAISE
+    return settings.WALLET_RECHARGE_PAISE
+
+
+def start_recharge_order(profile, user):
+    """In-app checkout: create a Razorpay order for one recharge (the app opens Razorpay Checkout, then verifies)."""
+    from rest_framework import serializers
+
+    from domains.payments.services import get_provider
+
+    amount = _check_can_recharge(profile)
+    with transaction.atomic():
+        wallet = wallet_for(profile, lock=True)
+        recharge = WalletRecharge.objects.create(wallet=wallet, amount_paise=amount)
+        order = get_provider().create_order(amount, f"WR-{str(recharge.id)[:20]}")
+        if int(order.get("amount", -1)) != amount or not order.get("id"):
+            raise serializers.ValidationError("Payment could not be started. Please try again.")
+        recharge.provider_link_id = order["id"]
+        recharge.save(update_fields=["provider_link_id", "updated_at"])
+        AuditLog.objects.create(actor=user, action="WALLET_RECHARGE_STARTED", resource_type="WalletRecharge",
+                                resource_id=str(recharge.id), metadata={"amount_paise": amount, "checkout": "in_app"})
+    return {"order_id": order["id"], "key_id": settings.RAZORPAY_KEY_ID, "amount_paise": amount, "currency": "INR",
+            "name": profile.display_name, "phone": user.phone_e164 or "", "recharge_id": str(recharge.id)}
+
+
+def verify_recharge(profile, order_id, payment_id, signature):
+    """After Razorpay Checkout: check the signature and the captured payment, then credit the wallet once."""
+    from rest_framework import serializers
+
+    from domains.payments.services import get_provider
+
+    recharge = WalletRecharge.objects.filter(wallet__technician=profile, provider_link_id=order_id).first()
+    if recharge is None or not order_id.startswith("order_"):
+        raise serializers.ValidationError("This payment does not match your wallet recharge.")
+    provider = get_provider()
+    if not provider.verify_checkout(order_id, payment_id, signature):
+        raise serializers.ValidationError("Payment could not be verified.")
+    payment = provider.fetch_payment(payment_id)
+    if payment.get("order_id") != order_id or int(payment.get("amount", -1)) != recharge.amount_paise \
+            or payment.get("status") != "captured":
+        raise serializers.ValidationError("Payment is not complete yet. If money was deducted, it will update shortly.")
+    return complete_recharge(recharge.id, payment_id, payment["amount"])
+
+
+def handle_order_captured(entity):
+    """Razorpay webhook "payment.captured" for an in-app recharge order. Returns True when it was one."""
+    order_id = str(entity.get("order_id", ""))
+    recharge = WalletRecharge.objects.filter(provider_link_id=order_id).first() if order_id.startswith("order_") else None
+    if recharge is None:
+        return False
+    complete_recharge(recharge.id, entity.get("id", ""), entity.get("amount", -1))
+    return True
+
+
+def start_recharge(profile, user):
+    """Create a payment link for one recharge and return the WalletRecharge (older app versions open it in the browser)."""
+    from rest_framework import serializers
+
+    from domains.payments.services import get_provider
+
+    amount = _check_can_recharge(profile)
     with transaction.atomic():
         wallet = wallet_for(profile, lock=True)
         recharge = WalletRecharge.objects.create(wallet=wallet, amount_paise=amount)
@@ -145,6 +201,9 @@ def refresh_pending(profile):
     pending = WalletRecharge.objects.filter(wallet__technician=profile, status="PENDING",
                                             created_at__gte=timezone.now() - RECHARGE_CHECK_WINDOW).exclude(provider_link_id="")
     for recharge in pending[:5]:
+        if recharge.provider_link_id.startswith("order_"):
+            _refresh_order(recharge, get_provider)
+            continue
         try:
             link = get_provider().fetch_payment_link(recharge.provider_link_id)
         except Exception:  # noqa: BLE001 — a provider hiccup must not break the wallet screen
@@ -157,6 +216,19 @@ def refresh_pending(profile):
             complete_recharge(recharge.id, payment_id, link.get("amount_paid", -1))
         elif status in ("expired", "cancelled"):
             WalletRecharge.objects.filter(id=recharge.id, status="PENDING").update(status="EXPIRED", updated_at=timezone.now())
+
+
+def _refresh_order(recharge, get_provider):
+    """An in-app recharge whose app never came back to verify it (closed, crashed): credit it if Razorpay captured it."""
+    try:
+        payments = get_provider().fetch_order_payments(recharge.provider_link_id)
+    except Exception:  # noqa: BLE001 — a provider hiccup must not break the wallet screen
+        log.warning("Could not check order %s", recharge.provider_link_id, exc_info=True)
+        return
+    for payment in payments:
+        if isinstance(payment, dict) and payment.get("status") == "captured":
+            complete_recharge(recharge.id, payment.get("id", ""), payment.get("amount", -1))
+            return
 
 
 def handle_payment_link_paid(payload):
@@ -222,6 +294,41 @@ class TechnicianWalletView(APIView):
             raise WalletDisabled()
         profile = profile_for(request.user)
         refresh_pending(profile)
+        return Response(wallet_data(profile))
+
+
+class RechargeVerifyInput(_s.Serializer):
+    razorpay_order_id = _s.CharField(max_length=64)
+    razorpay_payment_id = _s.CharField(max_length=64)
+    razorpay_signature = _s.CharField(max_length=256)
+
+
+class TechnicianWalletRechargeOrderView(APIView):
+    """POST /technicians/wallet/recharge/order/: a Razorpay order for the in-app checkout."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        from .services import profile_for
+
+        if not enabled():
+            raise WalletDisabled()
+        return Response(start_recharge_order(profile_for(request.user), request.user), status=201)
+
+
+class TechnicianWalletRechargeVerifyView(APIView):
+    """POST /technicians/wallet/recharge/verify/: confirm the in-app payment and return the updated wallet."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        from .services import profile_for
+
+        if not enabled():
+            raise WalletDisabled()
+        data = RechargeVerifyInput(data=request.data)
+        data.is_valid(raise_exception=True)
+        v = data.validated_data
+        profile = profile_for(request.user)
+        verify_recharge(profile, v["razorpay_order_id"], v["razorpay_payment_id"], v["razorpay_signature"])
         return Response(wallet_data(profile))
 
 

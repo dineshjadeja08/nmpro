@@ -27,6 +27,9 @@ class RazorpayProvider:
     def fetch_payment(self, payment_id: str):
         return self.client.payment.fetch(payment_id)
 
+    def fetch_order_payments(self, order_id: str):
+        return (self.client.order.payments(order_id) or {}).get("items", [])
+
     def verify_checkout(self, order_id: str, payment_id: str, signature: str):
         try:
             return bool(self.client.utility.verify_payment_signature({"razorpay_order_id": order_id,

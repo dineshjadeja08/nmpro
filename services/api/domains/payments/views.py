@@ -159,6 +159,11 @@ class RazorpayWebhookView(APIView):
             if handle_payment_link_paid(payload) or handle_fee_link_paid(payload):
                 return Response({"accepted": True, "processing_status": "PROCESSED"})
         if event_type == "payment.captured" and entity.get("order_id"):
+            from domains.technicians.wallet import handle_order_captured
+
+            if handle_order_captured(entity):
+                return Response({"accepted": True, "processing_status": "PROCESSED"})
+        if event_type == "payment.captured" and entity.get("order_id"):
             from domains.technicians.models import TechnicianJoiningFee
             from domains.technicians.partner import mark_fee_paid_online
 
