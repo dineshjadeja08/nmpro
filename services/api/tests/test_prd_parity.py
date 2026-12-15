@@ -500,6 +500,20 @@ def test_multi_service_cart_checkout_creates_single_unified_booking():
     add2 = cust_client.put(f"/api/v1/cart/items/{svc2.id}/", {"package_id": str(pkg2.id), "quantity": 1}, format="json")
     assert add2.status_code == 200, add2.content
 
+    admin_client = APIClient()
+    admin_client.force_authenticate(user=_make_admin("+919999990088"))
+    cart_leads_url = "/api/v1/operations/leads/?cart_only=1"
+    cart_leads = admin_client.get(cart_leads_url).json()
+    assert cart_leads["count"] == 1
+    assert cart_leads["results"][0]["mobile_number"] == customer.phone_e164
+    assert {item["name"] for item in cart_leads["results"][0]["cart_services"]} == {
+        "AC Foam Service", "Bathroom Deep Clean"
+    }
+
+    assert cust_client.delete(f"/api/v1/cart/items/{svc2.id}/?package_id={pkg2.id}").status_code == 200
+    assert [item["name"] for item in admin_client.get(cart_leads_url).json()["results"][0]["cart_services"]] == ["AC Foam Service"]
+    assert cust_client.put(f"/api/v1/cart/items/{svc2.id}/", {"package_id": str(pkg2.id), "quantity": 1}, format="json").status_code == 200
+
     cart_res = cust_client.get("/api/v1/cart/")
     assert cart_res.status_code == 200
     assert len(cart_res.json()["items"]) == 2
@@ -512,6 +526,12 @@ def test_multi_service_cart_checkout_creates_single_unified_booking():
     assert data["price"]["total_paise"] == 2 * 64900 + 49900
     assert Booking.objects.filter(user=customer).count() == 1
     assert cust_client.get("/api/v1/cart/").json()["items"] == []
+    assert admin_client.get(cart_leads_url).json()["count"] == 0
+
+    assert cust_client.put(f"/api/v1/cart/items/{svc1.id}/", {"package_id": str(pkg1.id), "quantity": 1}, format="json").status_code == 200
+    assert admin_client.get(cart_leads_url).json()["count"] == 1
+    assert cust_client.delete("/api/v1/cart/").status_code == 200
+    assert admin_client.get(cart_leads_url).json()["count"] == 0
 
 
 @pytest.mark.django_db

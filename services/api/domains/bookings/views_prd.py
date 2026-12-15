@@ -22,12 +22,16 @@ def _sync_cart_lead(cart):
     from domains.operations.models import Lead
 
     items = list(cart.items.select_related("service__category", "package").order_by("created_at"))
-    if not items:
-        return
     user = cart.user
     marker = f"Customer cart: {cart.id}"
     lead = (Lead.objects.filter(created_by=user, source="WEBSITE", internal_notes=marker,
-                                converted_booking__isnull=True).order_by("-created_at").first())
+                                converted_booking__isnull=True, status__in=["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"])
+            .order_by("-created_at").first())
+    if not items:
+        if lead:
+            lead.status = "CANCELLED"
+            lead.save(update_fields=["status", "updated_at"])
+        return
     first = items[0]
     service_items = [{"service_id": str(item.service_id), "package_id": str(item.package_id),
                       "quantity": item.quantity} for item in items]
@@ -184,6 +188,7 @@ class CartView(APIView):
     def delete(self, request):
         cart, _ = Cart.objects.get_or_create(user=request.user)
         cart.items.all().delete()
+        _sync_cart_lead(cart)
         return Response(_serialize_cart(cart))
 
 
@@ -220,6 +225,7 @@ class CartItemView(APIView):
         else:
             cart.items.filter(service_id=service_id).delete()
             cart.items.filter(package_id=service_id).delete()
+        _sync_cart_lead(cart)
         return Response(_serialize_cart(cart))
 
 

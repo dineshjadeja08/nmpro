@@ -260,6 +260,12 @@ class LeadsView(APIView):
     def get(self, request):
         contact = lead_access(request.user)
         qs = scoped_leads(request.user)
+        cart_only = request.query_params.get("cart_only") == "1"
+        if cart_only:
+            qs = qs.filter(source="WEBSITE", internal_notes__startswith="Customer cart:",
+                           converted_booking__isnull=True,
+                           status__in=["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"],
+                           created_by__cart__items__isnull=False).distinct()
         for param, lookup in (("status", "status"), ("service", "service_id"), ("area", "area__icontains"),
                               ("source", "source"), ("priority", "priority"), ("assigned_to", "assigned_to_id")):
             if request.query_params.get(param):
@@ -280,8 +286,19 @@ class LeadsView(APIView):
         if sort not in {"-created_at", "created_at", "follow_up_at", "-follow_up_at", "priority", "-priority"}:
             raise serializers.ValidationError({"sort": "Invalid order."})
         page = serializers.IntegerField(min_value=1).run_validation(request.query_params.get("page", 1))
+        rows = list(qs.order_by(sort, "id")[(page - 1) * 20:page * 20])
+        results = [lead_data(row, contact) for row in rows]
+        if cart_only:
+            service_ids = {str(item.get("service_id")) for row in rows for item in row.service_items or []
+                           if item.get("service_id")}
+            service_names = {str(service_id): name for service_id, name in
+                             Service.objects.filter(id__in=service_ids).values_list("id", "name")}
+            for row, result in zip(rows, results):
+                result["cart_services"] = [{"name": service_names.get(item.get("service_id"), row.service.name),
+                                            "quantity": item.get("quantity", 1)}
+                                           for item in row.service_items or []]
         return Response({"count": qs.count(), "page": page,
-            "results": [lead_data(row, contact) for row in qs.order_by(sort, "id")[(page - 1) * 20:page * 20]]})
+            "results": results})
 
     @transaction.atomic
     def post(self, request):
