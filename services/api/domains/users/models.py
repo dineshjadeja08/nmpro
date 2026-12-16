@@ -60,3 +60,13 @@ class DataRequest(UUIDStampedModel):
     completed_at = models.DateTimeField(null=True, blank=True)
     handled_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                    related_name="+")
+
+
+class PartnerRestoreCredential(UUIDStampedModel):
+    """An Android Restore Credentials key (a WebAuthn ES256 key the partner app creates after sign-in).
+    It moves to a partner's new phone during device setup and signs them back in without an SMS code."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="restore_credentials")
+    credential_id = models.CharField(max_length=512, unique=True)  # base64url, as the app reports it
+    public_key = models.BinaryField()  # uncompressed P-256 point (65 bytes)
+    sign_count = models.BigIntegerField(default=0)
+    last_used_at = models.DateTimeField(null=True, blank=True)

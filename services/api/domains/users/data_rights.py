@@ -94,6 +94,7 @@ def anonymize_user(user, actor):
     Review.objects.filter(customer=user).update(comment="", is_visible=False)
     DeviceToken.objects.filter(user=user).delete()
     WebPushSubscription.objects.filter(user=user).delete()
+    user.restore_credentials.all().delete()
     NotificationPreference.objects.filter(user=user).delete()
     if tech:
         _purge_document_files(tech.documents.filter(kind__in=KYC_KINDS))

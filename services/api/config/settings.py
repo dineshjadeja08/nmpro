@@ -153,6 +153,11 @@ JWT_REFRESH_SECONDS = int(os.getenv("JWT_REFRESH_SECONDS", str(60 * 60 * 24 * 15
 # Partner app sessions (technicians only, never staff): 15-day access token, 30-day refresh token.
 PARTNER_ACCESS_SECONDS = int(os.getenv("PARTNER_ACCESS_SECONDS", str(60 * 60 * 24 * 15)))
 PARTNER_REFRESH_SECONDS = int(os.getenv("PARTNER_REFRESH_SECONDS", str(60 * 60 * 24 * 30)))
+# Android Restore Credentials (partner app): WebAuthn relying-party id and the accepted app origins
+# ("android:apk-key-hash:<base64url SHA-256 of the signing certificate>", comma separated). Empty = any Android app
+# origin; the key is still bound to our package and signing key by Android.
+RESTORE_CREDENTIAL_RP_ID = os.getenv("RESTORE_CREDENTIAL_RP_ID", "nammapros.com")
+RESTORE_CREDENTIAL_ORIGINS = [o.strip() for o in os.getenv("RESTORE_CREDENTIAL_ORIGINS", "").split(",") if o.strip()]
 PUSH_PROVIDER = os.getenv("PUSH_PROVIDER", "")
 # Web push (technician job-offer alerts). Generate a key pair with `python manage.py generate_vapid_keys`.
 WEB_PUSH_VAPID_PUBLIC_KEY = os.getenv("WEB_PUSH_VAPID_PUBLIC_KEY", "")

@@ -220,6 +220,8 @@ from domains.technicians.views import (
     TechnicianVerificationView,
     TechnicianZonesView,
 )
+from domains.users.restore_credentials import (RestoreRegisterOptionsView, RestoreRegisterView, RestoreRevokeView,
+                                                RestoreSignInOptionsView, RestoreSignInView)
 from domains.users.views import (
     CsrfView,
     DevPhoneLoginView,
@@ -417,6 +419,11 @@ urlpatterns = [
     path("auth/firebase/", FirebaseAuthView.as_view()),
     path("auth/firebase/verify/", FirebaseAuthView.as_view()),
     path("auth/firebase/partner/", PartnerFirebaseAuthView.as_view()),
+    path("auth/restore/register/options/", RestoreRegisterOptionsView.as_view()),
+    path("auth/restore/register/", RestoreRegisterView.as_view()),
+    path("auth/restore/revoke/", RestoreRevokeView.as_view()),
+    path("auth/restore/options/", RestoreSignInOptionsView.as_view()),
+    path("auth/restore/sign-in/", RestoreSignInView.as_view()),
     path("auth/password/login/", PasswordLoginView.as_view()),
     path("auth/dev-phone/", DevPhoneLoginView.as_view()),
     path("auth/refresh/", RefreshTokenView.as_view()),
