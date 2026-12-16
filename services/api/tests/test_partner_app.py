@@ -228,10 +228,10 @@ def test_collections_by_day_month_and_custom_range(working_tech):
     client = working_tech["client"]
     today = timezone.localdate()
     day = client.get("/api/v1/technicians/earnings/report/", {"period": "day"}).json()
-    assert day["totals"] == {"CASH": 30000, "UPI": 0, "ALL": 30000} and day["jobs"] == 1
+    assert day["totals"] == {"CASH": 30000, "UPI": 0, "ALL": 30000, "ONLINE": 0} and day["jobs"] == 1
     custom = client.get("/api/v1/technicians/earnings/report/", {
         "period": "custom", "from": (today - timedelta(days=60)).isoformat(), "to": today.isoformat()}).json()
-    assert custom["totals"] == {"CASH": 80000, "UPI": 20000, "ALL": 100000} and custom["jobs"] == 3
+    assert custom["totals"] == {"CASH": 80000, "UPI": 20000, "ALL": 100000, "ONLINE": 0} and custom["jobs"] == 3
     assert {r["method"] for r in custom["rows"]} == {"CASH", "UPI"}
     month = client.get("/api/v1/technicians/earnings/report/", {"period": "month", "month": today.strftime("%Y-%m")}).json()
     assert month["from"].endswith("-01")

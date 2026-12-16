@@ -77,6 +77,8 @@ class JoinRequestInput(serializers.Serializer):
     challenge_id = serializers.UUIDField(required=False)
     code = serializers.CharField(max_length=8, required=False)
     firebase_token = serializers.CharField(max_length=4096, required=False)
+    # The partner code of the partner who invited the applicant (shared from the app's "Invite partners").
+    referral_code = serializers.CharField(max_length=24, required=False, allow_blank=True, default="")
     # Optional extras from the partner app's registration form.
     alt_phone = serializers.CharField(max_length=16, required=False, allow_blank=True, default="")
     email = serializers.EmailField(max_length=254, required=False, allow_blank=True, default="")
@@ -216,7 +218,7 @@ class JoinRequestView(APIView):
 
         data = {key: src.get(key) for key in ("name", "phone", "city", "experience_years", "about", "consent",
                                               "challenge_id", "code", "firebase_token", "alt_phone", "email", "latitude", "longitude",
-                                              "terms_accepted")
+                                              "terms_accepted", "referral_code")
                 if src.get(key) not in (None, "")}
         data["skills"], data["zone_ids"] = many("skills"), many("zone_ids")
         values_in = JoinRequestInput(data=data)
@@ -267,7 +269,9 @@ class JoinRequestView(APIView):
                     terms_accepted_at=timezone.now() if values["terms_accepted"] else None,
                     terms_version=settings.PARTNER_TERMS_VERSION if values["terms_accepted"] else "",
                     verification_status="UNDER_REVIEW" if complete else "PENDING_DOCUMENTS", is_active=False,
-                    submitted_at=timezone.now() if complete else None)
+                    submitted_at=timezone.now() if complete else None,
+                    referred_by=TechnicianProfile.objects.filter(
+                        employee_code__iexact=values["referral_code"].strip()).first() if values["referral_code"].strip() else None)
                 TechnicianSkill.objects.bulk_create([TechnicianSkill(technician=profile, code=c) for c in skills])
                 if id_doc:
                     TechnicianDocument.objects.create(technician=profile, kind="IDENTITY", file=id_doc, content_type=id_type)
@@ -329,6 +333,18 @@ def _range_qs(profile, start, end):
             .select_related("booking__service", "booking__technician_assignment"))
 
 
+def _online_qs(profile, start, end):
+    """What customers paid NammaPros online (Razorpay) for this partner's completed jobs in the date range."""
+    from domains.payments.models import Payment
+
+    tz = timezone.get_current_timezone()
+    lo = timezone.make_aware(datetime.combine(start, time.min), tz)
+    hi = timezone.make_aware(datetime.combine(end + timedelta(days=1), time.min), tz)
+    return Payment.objects.filter(booking__technician_assignment__technician=profile,
+                                  booking__technician_assignment__status="SERVICE_COMPLETED", status="CAPTURED",
+                                  verified_at__gte=lo, verified_at__lt=hi).exclude(payment_method__in=["CASH", "UPI"])
+
+
 def earnings_report(profile, params):
     """Earnings = what customers paid the technician directly, by day, month or a custom range."""
     try:
@@ -350,10 +366,22 @@ def earnings_report(profile, params):
              "job_id": str(p.booking.technician_assignment.id), "amount_paise": p.amount_paise,
              "method": p.payment_method, "kind": p.payment_type}
             for p in qs.order_by("-verified_at")[:500]]
+    online = _online_qs(profile, start, end).aggregate(t=Sum("amount_paise"))["t"] or 0
     return {"period": period, "from": start.isoformat(), "to": end.isoformat(),
-            "totals": {**totals, "ALL": totals["CASH"] + totals["UPI"]},
+            "totals": {**totals, "ALL": totals["CASH"] + totals["UPI"], "ONLINE": online},
             "jobs": len({r["booking_reference"] for r in rows}),
             "bucket": "month" if by_month else "day", "buckets": buckets, "rows": rows}
+
+
+class ReferralView(APIView):
+    """The partner's own code to share, and how many partners joined with it."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        profile = profile_for(request.user)
+        joined = profile.referrals.all()
+        return Response({"code": profile.employee_code or "", "joined": joined.count(),
+                         "verified": joined.filter(verification_status="VERIFIED").count()})
 
 
 class EarningsReportView(APIView):

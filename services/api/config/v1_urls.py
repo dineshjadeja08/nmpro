@@ -50,6 +50,7 @@ from domains.bookings.views_prd import (
 )
 from domains.technicians.partner import (
     EarningsReportView,
+    ReferralView,
     EarningsStatementView,
     JoiningFeeLinkView,
     JoiningFeeOrderView,
@@ -530,6 +531,7 @@ urlpatterns = [
     path("admin/data-requests/", AdminDataRequestsView.as_view()),
     path("admin/data-requests/<uuid:request_id>/<str:action>/", AdminDataRequestActionView.as_view()),
     path("technicians/earnings/report/", EarningsReportView.as_view()),
+    path("technicians/referrals/", ReferralView.as_view()),
     path("technicians/earnings/statement/", EarningsStatementView.as_view()),
     path("technicians/jobs/<uuid:job_id>/invoice/", TechnicianJobInvoiceView.as_view()),
     path("technicians/jobs/<uuid:job_id>/receipt/", TechnicianReceiptView.as_view()),

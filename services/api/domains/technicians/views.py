@@ -51,7 +51,7 @@ from .services import (
 
 
 def profile_data(profile):
-    return {"id": str(profile.id), "display_name": profile.display_name,
+    return {"id": str(profile.id), "display_name": profile.display_name, "referral_code": profile.employee_code or "",
             "phone_e164": profile.user.phone_e164, "city": profile.city,
             "experience_years": profile.experience_years, "bio": profile.bio,
             "requested_zone_ids": profile.requested_zone_ids,

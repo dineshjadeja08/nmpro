@@ -45,6 +45,8 @@ class TechnicianProfile(UUIDStampedModel):
     join_longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     terms_accepted_at = models.DateTimeField(null=True, blank=True)
     terms_version = models.CharField(max_length=20, blank=True, default="")
+    # Partner referral: the partner whose code (employee_code) the applicant entered when joining.
+    referred_by = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True, related_name="referrals")
 
     def save(self, *args, **kwargs):
         if not self.employee_code:

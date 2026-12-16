@@ -190,6 +190,8 @@ KYC_RETENTION_REJECTED_DAYS = int(os.getenv("KYC_RETENTION_REJECTED_DAYS", "90")
 KYC_RETENTION_OFFBOARDED_DAYS = int(os.getenv("KYC_RETENTION_OFFBOARDED_DAYS", "365"))
 # Deletion requests are completed within this many days (staff review window).
 DATA_DELETION_DAYS = int(os.getenv("DATA_DELETION_DAYS", "30"))
+# Account deletion requests are emailed here (needs EMAIL_PROVIDER=SMTP).
+SUPPORT_EMAIL = os.getenv("SUPPORT_EMAIL", "support@nammapros.com")
 # General offer/coupon codes. Off: discounts would cut what technicians collect. Referral rewards still work.
 COUPONS_ENABLED = os.getenv("COUPONS_ENABLED", "false").lower() == "true"
 # Referral programme amounts in paise (0 disables that side of the programme).

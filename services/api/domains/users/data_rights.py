@@ -72,6 +72,41 @@ def _purge_document_files(documents):
 
 
 @transaction.atomic
+def email_deletion_request(req):
+    """Tells the support team by email that someone asked to delete their account (in the app or on the site).
+    Sent only when SMTP is configured (EMAIL_PROVIDER=SMTP); the request is in the admin list either way."""
+    import logging
+
+    from django.core.mail import EmailMessage
+
+    if settings.EMAIL_PROVIDER != "SMTP" or not settings.SUPPORT_EMAIL:
+        return False
+    from domains.technicians.models import TechnicianProfile
+
+    user = req.user
+    partner = TechnicianProfile.objects.filter(user=user).first() if user else None
+    who = (f"Partner: {partner.display_name} ({partner.employee_code or '-'})" if partner
+           else f"Customer: {getattr(getattr(user, 'customer_profile', None), 'full_name', '') or '-'}")
+    body = "\n".join([
+        "An account deletion request was received.",
+        "",
+        who,
+        f"Phone: {req.phone_e164 or '-'}",
+        f"Requested at: {timezone.localtime(req.created_at):%d %b %Y, %I:%M %p}",
+        f"Reason: {req.reason or '-'}",
+        f"Request ID: {req.id}",
+        "",
+        f"Complete or reject it in the admin panel within {settings.DATA_DELETION_DAYS} days.",
+    ])
+    try:
+        EmailMessage(subject=f"Account deletion request - {req.phone_e164 or req.id}", body=body,
+                     from_email=settings.EMAIL_FROM_ADDRESS, to=[settings.SUPPORT_EMAIL]).send(fail_silently=False)
+        return True
+    except Exception:  # the request itself is saved; email is best effort
+        logging.getLogger(__name__).exception("Could not email the account deletion request %s", req.id)
+        return False
+
+
 def anonymize_user(user, actor):
     """Remove personal details from an account. Refuses while a visit is still open."""
     from domains.bookings.models import Booking
@@ -154,6 +189,7 @@ class MyDataRequestsView(APIView):
                                          reason=data.validated_data["reason"])
         AuditLog.objects.create(actor=request.user, action="ACCOUNT_DELETION_REQUESTED", resource_type="DataRequest",
                                 resource_id=str(req.id))
+        transaction.on_commit(lambda: email_deletion_request(req))
         return Response({"id": str(req.id), "status": req.status}, status=201)
 
 
