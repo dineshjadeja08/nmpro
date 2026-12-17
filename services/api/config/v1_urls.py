@@ -48,6 +48,8 @@ from domains.bookings.views_prd import (
     CartView,
     PublicSlotsView,
 )
+from domains.technicians.self_service import (AdminPartnerRequestDecisionView, AdminPartnerRequestsView,
+                                               PartnerSkillsView, PartnerSkillView)
 from domains.technicians.partner import (
     EarningsReportView,
     ReferralView,
@@ -498,6 +500,8 @@ urlpatterns = [
     path("customers/payments/", CustomerPaymentHistoryView.as_view()),
     path("technicians/apply/", TechnicianApplyView.as_view()),
     path("technicians/me/", TechnicianMeView.as_view()),
+    path("technicians/me/skills/", PartnerSkillsView.as_view()),
+    path("technicians/me/skills/<str:code>/", PartnerSkillView.as_view()),
     path("technicians/profile/", TechnicianMeView.as_view()),
     path("technicians/submit/", TechnicianSubmitView.as_view()),
     path("technicians/verification/", TechnicianVerificationView.as_view()),
@@ -550,6 +554,8 @@ urlpatterns = [
     path("technicians/admin/applications/<uuid:profile_id>/", AdminApplicationView.as_view()),
     path("technicians/admin/applications/<uuid:profile_id>/review/", AdminReviewView.as_view()),
     path("technicians/admin/skills/<uuid:skill_id>/verify/", AdminSkillVerifyView.as_view()),
+    path("technicians/admin/partner-requests/", AdminPartnerRequestsView.as_view()),
+    path("technicians/admin/partner-requests/<uuid:profile_id>/", AdminPartnerRequestDecisionView.as_view()),
     path("technicians/admin/applications/<uuid:profile_id>/zones/", AdminZoneAssignView.as_view()),
     path("technicians/admin/documents/<uuid:document_id>/", AdminDocumentView.as_view()),
     path("technicians/admin/documents/<uuid:document_id>/review/", AdminDocumentReviewView.as_view()),
