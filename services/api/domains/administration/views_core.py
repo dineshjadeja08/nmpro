@@ -810,6 +810,35 @@ class CatalogCollectionView(APIView):
         return Response(output(obj), status=201)
 
 
+class ServiceVisibilityInput(serializers.Serializer):
+    service_ids = serializers.ListField(child=serializers.UUIDField(), min_length=1, max_length=500)
+    is_active = serializers.BooleanField()
+
+
+class CatalogServiceVisibilityView(APIView):
+    """Change visibility for a selected set of services in one transaction."""
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request):
+        require(request.user, "MANAGE_SERVICES")
+        form = ServiceVisibilityInput(data=request.data)
+        form.is_valid(raise_exception=True)
+        service_ids = set(form.validated_data["service_ids"])
+        services = list(Service.objects.filter(id__in=service_ids))
+        if len(services) != len(service_ids):
+            raise serializers.ValidationError({"service_ids": "One or more services were not found."})
+        is_active = form.validated_data["is_active"]
+        for service in services:
+            if service.is_active == is_active:
+                continue
+            service.is_active = is_active
+            service.save(update_fields=["is_active", "updated_at"])
+            audit(request.user, "CATALOG_SERVICE_VISIBILITY_CHANGED", "Service", service.id,
+                  {"is_active": is_active})
+        return Response({"updated": len(services), "is_active": is_active})
+
+
 class CatalogDetailView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -851,6 +880,11 @@ class CatalogDetailView(APIView):
                     obj.images.all().delete()
                 obj.delete()
         except ProtectedError as exc:
+            if kind == "services":
+                obj.is_active = False
+                obj.save(update_fields=["is_active", "updated_at"])
+                audit(request.user, "CATALOG_SERVICE_ARCHIVED", "Service", oid)
+                return Response({"archived": True, "service": service_data(obj)})
             raise serializers.ValidationError(
                 "Cannot delete this item while active bookings, leads, packages, or sub-services depend on it. Deactivate it instead."
             ) from exc

@@ -4,7 +4,7 @@ from drf_spectacular.views import SpectacularAPIView
 from common.views import HealthView, ReadinessView
 from domains.administration.views_core import (
     AdminDashboardView, AdminBookingsView, AdminBookingView, AdminCustomersView, AdminCustomerView,
-    AdminTechnicianDocumentsView, AdminTechniciansView, AdminTechnicianView, CatalogCollectionView, CatalogDetailView,
+    AdminTechnicianDocumentsView, AdminTechniciansView, AdminTechnicianView, CatalogCollectionView, CatalogDetailView, CatalogServiceVisibilityView,
     AdminCategoryImageView, AdminServiceImageView, AdminServiceImageDetailView, AdminPricingView, AdminPricingDetailView, AdminZonesView,
     AdminZoneDetailView, AdminZoneCoverageView,
 )
@@ -272,6 +272,7 @@ urlpatterns = [
     path("admin/service-categories/", CatalogCollectionView.as_view(), {"kind": "categories"}),
     path("admin/service-categories/<uuid:item_id>/", CatalogDetailView.as_view(), {"kind": "categories"}),
     path("admin/services/", CatalogCollectionView.as_view(), {"kind": "services"}),
+    path("admin/services/visibility/", CatalogServiceVisibilityView.as_view()),
     path("admin/services/<uuid:item_id>/", CatalogDetailView.as_view(), {"kind": "services"}),
     path("admin/services/<uuid:service_id>/price-settings/", AdminServicePricesView.as_view()),
     path("admin/packages/", CatalogCollectionView.as_view(), {"kind": "packages"}),

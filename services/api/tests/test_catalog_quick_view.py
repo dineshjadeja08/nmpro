@@ -157,6 +157,31 @@ def test_category_page_lists_only_active_sub_services(catalog):
     assert data["faqs"][0]["question"] == "Do I need gas?"
 
 
+def test_admin_can_hide_service_list_and_remove_protected_service(catalog):
+    admin = APIClient()
+    admin.force_authenticate(user=_admin())
+    public = APIClient()
+    category_url = "/api/v1/service-categories/ac-service/"
+    visibility_url = "/api/v1/admin/services/visibility/"
+    service_ids = [str(catalog["foam"].id), str(catalog["install"].id)]
+
+    hidden = admin.post(visibility_url, {"service_ids": service_ids, "is_active": False}, format="json")
+    assert hidden.status_code == 200, hidden.content
+    assert public.get(category_url).json()["services"] == []
+
+    shown = admin.post(visibility_url, {"service_ids": [service_ids[0]], "is_active": True}, format="json")
+    assert shown.status_code == 200, shown.content
+    assert [s["id"] for s in public.get(category_url).json()["services"]] == [service_ids[0]]
+
+    removed = admin.delete(f"/api/v1/admin/services/{service_ids[0]}/")
+    assert removed.status_code == 200, removed.content
+    assert removed.json()["archived"] is True
+    catalog["foam"].refresh_from_db()
+    assert catalog["foam"].is_active is False
+    assert ServicePackage.objects.filter(service=catalog["foam"]).exists()
+    assert public.get(category_url).json()["services"] == []
+
+
 def test_quick_view_in_one_call(catalog):
     add_review(catalog, 5, "Very clean work")
     add_review(catalog, 4, "On time")
