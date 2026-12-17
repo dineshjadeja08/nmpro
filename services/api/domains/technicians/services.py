@@ -166,11 +166,28 @@ def _available(profile, booking):
     return True
 
 
+def booking_skill_codes(booking):
+    """The skills a booking needs: its package's, or every item's for a multi-service (cart) booking."""
+    if booking.package_id:
+        codes = [booking.package.skill_code]
+    else:
+        codes = [item.package.skill_code for item in booking.items.select_related("package")]
+    return sorted({c for c in codes if c})
+
+
+def with_verified_skills(profiles, codes):
+    """Partners verified for every one of these skills (one partner does the whole visit)."""
+    for code in codes:
+        profiles = profiles.filter(skills__code=code, skills__is_verified=True)
+    return profiles
+
+
 def eligible(profile, booking):
+    codes = booking_skill_codes(booking)
     return (profile.verification_status == "VERIFIED" and profile.is_active and profile.is_online
+        and booking.slot_id is not None and bool(codes)
         and booking.status in ("CONFIRMED", "CONFIRMED_UNPAID", "TECHNICIAN_ASSIGNED", "TECHNICIAN_EN_ROUTE")
-        and TechnicianSkill.objects.filter(technician=profile, code=booking.package.skill_code,
-                                           is_verified=True).exists()
+        and TechnicianSkill.objects.filter(technician=profile, code__in=codes, is_verified=True).count() == len(codes)
         and TechnicianServiceZone.objects.filter(technician=profile, zone=booking.slot.zone).exists()
         and _available(profile, booking))
 

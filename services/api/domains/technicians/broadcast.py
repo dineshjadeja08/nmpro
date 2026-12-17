@@ -49,14 +49,16 @@ def system_actor():
 def candidates(booking):
     """Technicians who could take this booking now, split into (free_today, busy_today)."""
     from domains.technicians.partner import leads_this_term
-    from domains.technicians.services import eligible
+    from domains.technicians.services import booking_skill_codes, eligible, with_verified_skills
     from domains.technicians.wallet import can_take_lead
 
     slot = booking.slot
-    profiles = (TechnicianProfile.objects.filter(
-        verification_status="VERIFIED", is_active=True, is_online=True,
-        skills__code=booking.package.skill_code, skills__is_verified=True, zones__zone=slot.zone)
-        .distinct().select_related("user"))
+    codes = booking_skill_codes(booking)
+    if slot is None or not codes:
+        return [], []  # nothing to match on yet (no slot, or no service with a skill)
+    profiles = with_verified_skills(TechnicianProfile.objects.filter(
+        verification_status="VERIFIED", is_active=True, is_online=True, zones__zone=slot.zone), codes
+    ).distinct().select_related("user")
     fees = {f.technician_id: f for f in TechnicianJoiningFee.objects.filter(technician__in=profiles)}
     cap = settings.TECHNICIAN_LEADS_PER_YEAR
     day = timezone.localtime(slot.start_at).date()

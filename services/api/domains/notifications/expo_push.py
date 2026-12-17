@@ -20,6 +20,47 @@ def is_expo_token(token: str) -> bool:
     return token.startswith(("ExponentPushToken[", "ExpoPushToken["))
 
 
+def _send(messages, headers, user_id):
+    """POST messages to Expo. A user's phones can belong to different Expo projects (old and new app builds);
+    Expo refuses such a mixed request (PUSH_TOO_MANY_EXPERIENCE_IDS), so we resend one request per project.
+    Yields (messages, tickets) pairs that Expo accepted."""
+    try:
+        response = requests.post(EXPO_PUSH_URL, json=messages, headers=headers, timeout=10)
+        if response.status_code == 400:
+            errors = (response.json() or {}).get("errors") or []
+            mixed = next((e for e in errors if e.get("code") == "PUSH_TOO_MANY_EXPERIENCE_IDS"), None)
+            if mixed and isinstance(mixed.get("details"), dict) and len(messages) > 1:
+                by_token = {m["to"]: m for m in messages}
+                for project_tokens in mixed["details"].values():
+                    group = [by_token[t] for t in project_tokens if t in by_token]
+                    if group:
+                        yield from _send(group, headers, user_id)
+                return
+        response.raise_for_status()
+        tickets = response.json().get("data", [])
+    except (requests.RequestException, ValueError):
+        log.warning("Expo push failed for user %s", user_id, exc_info=True)
+        return
+    yield messages, tickets if isinstance(tickets, list) else []
+
+
+def _record(group):
+    """Count accepted tickets and switch off tokens Expo says are gone."""
+    messages, tickets = group
+    accepted, gone = 0, []
+    for message, ticket in zip(messages, tickets):
+        if ticket.get("status") == "ok":
+            accepted += 1
+        else:
+            error = (ticket.get("details") or {}).get("error")
+            log.warning("Expo push not accepted: %s %s", error, ticket.get("message", "")[:200])
+            if error == "DeviceNotRegistered":
+                gone.append(message["to"])
+    if gone:
+        DeviceToken.objects.filter(token__in=gone).update(is_active=False)
+    return accepted
+
+
 def send_to_user(user_id, title, body, data=None, channel_id="job-alerts", sound="job_alert.wav"):
     """Send one notification to every active Expo token of a user. Returns how many were accepted."""
     if not settings.EXPO_PUSH_ENABLED:
@@ -36,19 +77,6 @@ def send_to_user(user_id, title, body, data=None, channel_id="job-alerts", sound
         chunk = tokens[start:start + BATCH]
         messages = [{"to": t, "title": title, "body": body, "data": data or {}, "sound": sound,
                      "channelId": channel_id, "priority": "high", "ttl": 600} for t in chunk]
-        try:
-            response = requests.post(EXPO_PUSH_URL, json=messages, headers=headers, timeout=10)
-            response.raise_for_status()
-            tickets = response.json().get("data", [])
-        except (requests.RequestException, ValueError):
-            log.warning("Expo push failed for user %s", user_id, exc_info=True)
-            continue
-        gone = []
-        for token, ticket in zip(chunk, tickets if isinstance(tickets, list) else []):
-            if ticket.get("status") == "ok":
-                accepted += 1
-            elif (ticket.get("details") or {}).get("error") == "DeviceNotRegistered":
-                gone.append(token)
-        if gone:
-            DeviceToken.objects.filter(token__in=gone).update(is_active=False)
+        for group in _send(messages, headers, user_id):
+            accepted += _record(group)
     return accepted

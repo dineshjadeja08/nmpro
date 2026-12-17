@@ -42,12 +42,16 @@ def active_rule():
 
 def ranked_candidates(booking, rule=None):
     # Manual dispatch and the admin picker work even without a legacy dispatch rule.
+    from domains.technicians.services import booking_skill_codes, with_verified_skills
+
     rule = rule or active_rule() or DispatchRule(name="Default dispatch")
+    codes = booking_skill_codes(booking)
+    if booking.slot is None or not codes:
+        return []
     start = booking.slot.start_at - timedelta(minutes=rule.travel_buffer_minutes)
     end = booking.slot.end_at + timedelta(minutes=rule.travel_buffer_minutes)
-    profiles = TechnicianProfile.objects.filter(verification_status="VERIFIED", is_active=True,
-        is_online=True, skills__code=booking.package.skill_code, skills__is_verified=True,
-        zones__zone=booking.slot.zone).distinct().select_related("user").annotate(
+    profiles = with_verified_skills(TechnicianProfile.objects.filter(verification_status="VERIFIED", is_active=True,
+        is_online=True, zones__zone=booking.slot.zone), codes).distinct().select_related("user").annotate(
         active_jobs=Count("assignments", filter=~Q(assignments__status__in=["SERVICE_COMPLETED", "CANCELLED"]), distinct=True))
     from django.conf import settings as dj_settings
 
