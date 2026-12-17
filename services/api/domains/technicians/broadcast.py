@@ -121,6 +121,8 @@ def broadcast(booking_id) -> int:
         if (not booking or booking.status not in OPEN_BOOKING_STATUSES
                 or JobAssignment.objects.filter(booking=booking).exists()):
             return 0
+        if booking.slot is None:
+            return 0  # no visit time yet; it is offered once operations picks a slot
         expires_at = booking.slot.start_at - OFFER_CLOSES_BEFORE_START
         if expires_at <= now + timedelta(minutes=1):
             return 0  # too close to the visit for an open offer; operations dispatches it by hand

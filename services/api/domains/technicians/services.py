@@ -303,7 +303,7 @@ def transition(user, assignment_id, target, quick=False):
     assignment = JobAssignment.objects.select_for_update().filter(id=assignment_id, technician=profile).first()
     fixed_price_start = (assignment is not None and assignment.status == "INSPECTING" and target == "IN_PROGRESS"
                          and assignment.booking.package is not None
-                         and assignment.booking.package.pricing_model == "FIXED_PRICE"
+                         and (assignment.booking.package is None or assignment.booking.package.pricing_model == "FIXED_PRICE")
                          and not assignment.quotations.filter(status="SUBMITTED").exists())
     quick_start = (quick and assignment is not None and target == "IN_PROGRESS"
                    and assignment.status in QUICK_START_FROM

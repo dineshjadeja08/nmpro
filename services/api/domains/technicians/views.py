@@ -73,11 +73,26 @@ def _rejection_note(profile):
     return event.note if event else ""
 
 
+def package_label(booking):
+    """The package name, or the services of a multi-service (cart) booking joined together."""
+    if booking.package_id:
+        return booking.package.name
+    return ", ".join(f"{i.package.service.name} - {i.package.name}" if i.quantity == 1
+                     else f"{i.package.service.name} - {i.package.name} x{i.quantity}"
+                     for i in booking.items.select_related("package__service"))
+
+
+def pricing_model(booking):
+    """FIXED_PRICE unless the booking (or any of its items) is priced after inspection."""
+    packages = [booking.package] if booking.package_id else [i.package for i in booking.items.select_related("package")]
+    return next((p.pricing_model for p in packages if p.pricing_model != "FIXED_PRICE"), "FIXED_PRICE")
+
+
 def offer_data(offer):
     booking = offer.booking
     return {"id": str(offer.id), "status": offer.status, "expires_at": offer.expires_at,
             "booking_reference": booking.reference, "service": booking.service.name,
-            "package": booking.package.name, "start_at": booking.slot.start_at,
+            "package": package_label(booking), "start_at": booking.slot.start_at,
             "end_at": booking.slot.end_at, "zone": booking.slot.zone.name,
             "postal_code": booking.slot.zone.postal_code}
 
@@ -87,7 +102,7 @@ def job_data(assignment):
     return {"id": str(assignment.id), "status": assignment.status,
             "booking_id": str(booking.id), "booking_reference": booking.reference,
             "booking_status": booking.status, "service": booking.service.name,
-            "package": booking.package.name, "start_at": booking.slot.start_at,
+            "package": package_label(booking), "start_at": booking.slot.start_at,
             "end_at": booking.slot.end_at, "zone": booking.slot.zone.name,
             "customer": {"name": booking.address.contact_name, "phone": booking.address.contact_phone},
             "address": {"line_1": booking.address.line_1, "locality": booking.address.locality,
@@ -97,7 +112,7 @@ def job_data(assignment):
                         "longitude": float(booking.address.longitude) if booking.address.longitude is not None else None},
             "problem_description": booking.problem_description,
             "payment_status": booking.payment_status,
-            "pricing_model": booking.package.pricing_model,
+            "pricing_model": pricing_model(booking),
             "invoice_available": bool(getattr(booking, "invoice", None) and booking.invoice.status == "ISSUED"
                                       and booking.invoice.document),
             "receipt_available": booking.payments.filter(status="CAPTURED").exists(),

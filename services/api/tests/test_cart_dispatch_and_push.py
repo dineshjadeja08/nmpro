@@ -49,6 +49,24 @@ def test_booking_without_slot_is_skipped_not_crashing(area):  # noqa: F811
     job = cart_booking(area, "NP-CART-2", slot=False)
     assert broadcast.candidates(job) == ([], [])
     assert ranked_candidates(job) == []
+    assert broadcast.broadcast(job.id) == 0
+
+
+def test_partner_sees_cart_job_offer_and_details(area, django_capture_on_commit_callbacks):  # noqa: F811
+    both = tech(area, "+919840071005")
+    TechnicianSkill.objects.create(technician=both, code="FRIDGE", is_verified=True)
+    with django_capture_on_commit_callbacks(execute=True):
+        job = cart_booking(area, "NP-CART-3")
+    broadcast.broadcast(job.id)
+    offers = both.client.get("/api/v1/technicians/job-offers/")
+    assert offers.status_code == 200, offers.content
+    mine = next(o for o in offers.json()["offers"] if o["booking_reference"] == "NP-CART-3")
+    assert "Foam jet" in mine["package"] and "Gas refill" in mine["package"]
+    accepted = both.client.post(f"/api/v1/technicians/job-offers/{mine['id']}/accept/")
+    assert accepted.status_code in (200, 201), accepted.content
+    detail = both.client.get(f"/api/v1/technicians/jobs/{accepted.json()['assignment_id']}/")
+    assert detail.status_code == 200, detail.content
+    assert detail.json()["pricing_model"] == "FIXED_PRICE"
 
 
 class FakeResponse:
