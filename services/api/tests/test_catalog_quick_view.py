@@ -358,7 +358,15 @@ def test_city_landing_pages(catalog):
     SEOLandingPage.objects.create(page_slug="ac-service-chennai-adyar", title="AC service in Adyar",
                                   service=catalog["foam"], city=catalog["adyar"].city,
                                   area_slug="adyar", hero_heading="AC help in Adyar", status="PUBLISHED")
-    assert "ac-service-chennai-adyar" not in client.get("/api/v1/landing-pages/").json()["slugs"]
+    listing = client.get("/api/v1/landing-pages/").json()
+    assert "ac-service-chennai-adyar" not in listing["slugs"]
+    assert "/ac-service-chennai/adyar" not in listing["locality_paths"]
+    editorial = SEOLandingPage.objects.get(page_slug="ac-service-chennai-adyar")
+    editorial.meta_title = "AC service in Adyar"
+    editorial.meta_description = "Book AC service in Adyar with verified professionals."
+    editorial.content_html = "Actual AC service coverage and booking details in Adyar. " * 5
+    editorial.save()
+    assert "/ac-service-chennai/adyar" in client.get("/api/v1/landing-pages/").json()["locality_paths"]
     assert client.get("/api/v1/landing-pages/ac-service-chennai-adyar/").json() == {
         "kind": "redirect", "slug": "ac-service-chennai/adyar"}
     assert client.get("/api/v1/landing-pages/ac-service-chennai-adyar/?editorial=1").json()["heading"] == "AC help in Adyar"

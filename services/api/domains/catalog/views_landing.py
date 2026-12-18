@@ -47,7 +47,7 @@ def _areas(city):
 
 
 class LandingListView(APIView):
-    """Every landing page slug, for the sitemap."""
+    """City slugs and reviewed locality paths for the sitemap."""
     authentication_classes = []
     permission_classes = [AllowAny]
 
@@ -56,7 +56,18 @@ class LandingListView(APIView):
         categories = Category.objects.filter(is_active=True, services__is_active=True).distinct().order_by("sort_order")
         slugs = [landing_slug(c, city) for city in cities for c in categories]
         slugs += list(SEOLandingPage.objects.filter(status="PUBLISHED", area_slug="").values_list("page_slug", flat=True))
-        return Response({"slugs": sorted(set(slugs))})
+        editorial_localities = SEOLandingPage.objects.filter(
+            status="PUBLISHED", service__is_active=True,
+            service__category__is_active=True, city__is_active=True,
+        ).exclude(area_slug="").exclude(meta_title="").exclude(meta_description="").exclude(content_html="").select_related(
+            "service__category", "city"
+        )
+        locality_paths = [
+            f"/{landing_slug(page.service.category, page.city)}/{page.area_slug}"
+            for page in editorial_localities
+            if len(page.content_html.strip()) >= 200
+        ]
+        return Response({"slugs": sorted(set(slugs)), "locality_paths": sorted(set(locality_paths))})
 
 
 class LandingDetailView(APIView):
