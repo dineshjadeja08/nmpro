@@ -7,6 +7,7 @@ from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from domains.bookings.services import serviceable
@@ -130,6 +131,8 @@ class ServiceabilityView(APIView):
 class ServiceAreaListView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "public_read"
 
     def get(self, request):
         from .models import ServiceCoverage, Zone

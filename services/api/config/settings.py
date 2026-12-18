@@ -145,7 +145,7 @@ REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "common.errors.exception_handler",
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.AnonRateThrottle", "rest_framework.throttling.UserRateThrottle"],
-    "DEFAULT_THROTTLE_RATES": {"anon": "120/min", "user": "120/min", "otp_request": "5/min", "otp_verify": "20/min", "join_request": "5/hour"},
+    "DEFAULT_THROTTLE_RATES": {"anon": "120/min", "user": "120/min", "public_read": "1200/min", "otp_request": "5/min", "otp_verify": "20/min", "join_request": "5/hour"},
 }
 JWT_SIGNING_KEY = os.getenv("JWT_SIGNING_KEY", SECRET_KEY)
 JWT_ACCESS_SECONDS = int(os.getenv("JWT_ACCESS_SECONDS", "3600"))

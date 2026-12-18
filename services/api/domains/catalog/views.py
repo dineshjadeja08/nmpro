@@ -9,6 +9,7 @@ from django.shortcuts import get_object_or_404, redirect
 from rest_framework import serializers
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from domains.bookings.models import Booking
@@ -159,6 +160,8 @@ def serialize_service(service, zone=None):
 class CatalogView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "public_read"
 
     def get(self, request):
         categories = Category.objects.filter(is_active=True).annotate(
@@ -270,6 +273,8 @@ class CategoryListView(APIView):
 class CategoryDetailPublicView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "public_read"
 
     def get(self, request, slug):
         category = get_object_or_404(Category, slug=slug, is_active=True)
@@ -457,6 +462,8 @@ class SEOPageDetailView(APIView):
 class BlogPostListView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "public_read"
 
     def get(self, request):
         posts = BlogPost.objects.filter(is_published=True).order_by("-published_at", "-created_at")
@@ -466,6 +473,8 @@ class BlogPostListView(APIView):
 class BlogPostDetailView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "public_read"
 
     def get(self, request, slug):
         post = get_object_or_404(BlogPost, slug=slug, is_published=True)
